@@ -1,0 +1,266 @@
+![Novara. Flowcharts and diagrams. Offline.](assets/banner.png)
+
+Draw clear, good-looking flowcharts on your own computer, for free. Works offline. Sends no data.
+
+**Contents:** [What it does](#what-it-does) · [Privacy](#privacy) · [Download](#download) · [How to use](#how-to-use) · [Report a problem](#report-a-problem) · [For developers](#for-developers) · [Licence](#licence)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/flowchart-dark.png">
+  <img src="assets/screenshots/flowchart-light.png" alt="Novara with a customer returns flowchart open: a start pill, a step, a decision diamond with Yes and No connectors to two outcomes, and an end pill" width="840">
+</picture>
+
+## What it does
+
+Novara is a flowchart app for your computer. You add shapes, connect them and save the diagram as a file you own.
+
+### One click adds the next step
+
+Point at a shape and select one of the **+** buttons around it. Novara adds the next shape on that side, already connected, and you start typing its text.
+
+### Connectors find their own way
+
+Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors and add a label such as "Yes" or "No".
+
+### Neat without effort
+
+Guide lines appear when a shape lines up with another one, and the shape snaps into line. Your diagram stays tidy without measuring.
+
+### Shapes and colours
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/editing-dark.png">
+  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, 5 shape types and Delete" width="840">
+</picture>
+
+Use rectangles, pills, decision diamonds, ellipses and plain text, in 8 soft colours. Novara follows your system's light or dark mode.
+
+### Files that stay yours
+
+Each diagram is one plain text file (JSON) that you save where you like. Any text editor can open it, and it works with backups and version control.
+
+### Export as an image
+
+**Export SVG** saves the diagram as an SVG image, which stays sharp at any size and opens in browsers, design apps and documents.
+
+## Privacy
+
+- Novara works fully offline. Your diagrams never leave your computer.
+- No accounts, no tracking, no adverts.
+- Your diagrams are saved only where you choose.
+- Novara keeps a log file, `Novara.log`, in the `Novara-data` folder beside the app. It records what the app does and any errors, including file names, to help fix problems. It never records the text in your diagrams. It never leaves your computer unless you send it. To find it, select **View Logs** in **Settings**.
+- On Windows and Linux, the window's web view keeps its own files in the same `Novara-data` folder.
+- Novara connects to the internet only when you ask it to:
+  - When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
+  - **Report a Problem** opens a page on GitHub in your browser. Nothing is sent until you submit it there.
+
+## Download
+
+1. Open the [Releases page](https://github.com/TariqMK/Novara/releases).
+2. Download the file for your computer:
+   - **Windows 10 or 11:** `Novara-vX.Y.Z-windows-x64.exe`
+   - **Mac with Apple silicon (M1 or later):** `Novara-vX.Y.Z-macos-arm64.zip`
+   - **Linux (64-bit Intel or AMD):** `Novara-vX.Y.Z-linux-x64.tar.gz`
+3. Put the app in a folder you can write to, for example **Applications** on a Mac or **Documents** on Windows. Novara keeps its `Novara-data` folder beside it.
+4. Open the app:
+   - **Windows:** open `Novara.exe`. If Windows shows "Windows protected your PC", select **More info**, then **Run anyway**.
+   - **Mac:** open the zip file, move **Novara** to **Applications** and open it. See "Opening on macOS" below.
+   - **Linux:** unpack the file, then open `Novara.AppImage`. If it does not open, allow it to run as a program in the file's properties, or run `chmod +x Novara.AppImage`. On Ubuntu 24.04 and later, AppImage files also need the `libfuse2t64` package.
+
+### Opening on macOS
+
+Novara isn't notarised by Apple, so macOS shows a warning the first time you open it. This is expected and doesn't mean the app is harmful.
+
+1. Open Novara and click **Done** on the warning.
+2. Open **System Settings → Privacy & Security**, scroll down to the message saying "Novara" was blocked, and click **Open Anyway**.
+3. Enter your password, then click **Open** on the next prompt. You only need to do this once.
+
+<details>
+<summary>If you use Terminal</summary>
+
+You can run this instead:
+
+    xattr -dr com.apple.quarantine "/Applications/Novara.app"
+
+</details>
+
+### Removing it
+
+1. Delete the app.
+2. Delete the `Novara-data` folder beside it.
+
+Nothing else is left on your computer. Your saved diagrams stay where you saved them.
+
+## How to use
+
+### Make a flowchart
+
+1. Double-click anywhere on the canvas. Novara adds a rectangle.
+2. Type the text for the shape. Press **Enter** to finish, or **Shift+Enter** for a new line.
+3. Point at the shape and select a **+** button to add the next shape on that side.
+4. To connect two shapes that are already there, drag from a **+** button onto the other shape.
+5. To change a shape, select it and use the bar above it: pick a colour, a different shape or **Delete**.
+6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, the arrow ends, or **Reverse direction**. Double-click a connector to give it a label.
+
+> [!TIP]
+> Start typing while a shape is selected to replace its text. Double-click a shape to edit the text it has.
+
+### Move around the canvas
+
+- **Pan:** scroll, or drag the canvas while you hold **Space**.
+- **Zoom:** pinch on a trackpad, or hold **Ctrl** (**Cmd** on a Mac) and scroll. The buttons in the bottom-right corner also zoom and fit the whole diagram in the window.
+- **Select several shapes:** drag a box around them, or hold **Shift** and select each one.
+- **Turn off snapping for a moment:** hold **Alt** (**Option** on a Mac) while you drag.
+
+### Save, open and export
+
+1. Select **Save** to save the diagram as a `.json` file.
+2. Select **Open…** to open a saved diagram.
+3. Select **Export SVG** to save an image of the diagram.
+
+A dot next to the file name shows unsaved changes. Novara asks before it closes or opens another diagram over unsaved changes.
+
+### Check for updates
+
+1. Select the version number next to the **Novara** name, at the top of the window.
+2. Read the result. If a newer version is available, select **Open release page** to download it.
+
+## Report a problem
+
+Found a bug or have an idea? Tell us on GitHub. You need a free GitHub account.
+
+- In the app, select **Settings**, then **Report a Problem…**. On a Mac, you can also use **Help > Report a Problem…**. The form opens with your Novara version and system filled in.
+- [Report a bug](https://github.com/TariqMK/Novara/issues/new?template=bug.yml)
+- [Suggest an idea](https://github.com/TariqMK/Novara/issues/new?template=idea.yml)
+
+It helps to attach the log file. Select **Settings**, then **View Logs** to find it.
+
+## For developers
+
+Building the app yourself or changing it? Everything you need is below.
+
+<details>
+<summary><strong>Run from source</strong></summary>
+
+You need [Node.js](https://nodejs.org) 22 or later and [Rust](https://rustup.rs). On Linux, also install the [Tauri system packages](https://v2.tauri.app/start/prerequisites/#linux).
+
+1. Install the packages:
+
+       npm ci
+
+2. Start the app:
+
+       npm run tauri dev
+
+Run from source, the app keeps its `Novara-data` folder in the project folder. Git ignores it.
+
+To build the app for this computer, run `npm run tauri build`. To include the licence notices in a local build, first install `cargo install cargo-about --locked --features cli` and run `npm run licenses`.
+
+</details>
+
+<details>
+<summary><strong>Run the tests</strong></summary>
+
+1. Window code (file format, connectors, update check):
+
+       npm test
+
+2. Desktop shell (log file):
+
+       cargo test --manifest-path src-tauri/Cargo.toml
+
+3. Check a built app. `--self-test` checks the build carries everything it needs and prints `Novara vX.Y.Z` last. `scripts/check_e2e.py` drives the main features on made-up sample files in a new folder:
+
+       src-tauri/target/release/bundle/macos/Novara.app/Contents/MacOS/novara --self-test
+       python3 scripts/check_e2e.py --app src-tauri/target/release/bundle/macos/Novara.app/Contents/MacOS/novara
+
+</details>
+
+<details>
+<summary><strong>How it works</strong></summary>
+
+Novara is a [Tauri](https://tauri.app) app. The window is a TypeScript web page that draws the diagram in SVG. A small Rust shell reads and writes the files the user picks, keeps the log and builds the macOS menus.
+
+| Part | Files |
+|---|---|
+| Diagram model and file format | `src/model.ts` |
+| Shapes, connector routing, snapping | `src/geometry.ts` |
+| Drawing (canvas and SVG export) | `src/render.ts` |
+| Editing | `src/editor.ts` |
+| Window start-up, menus, Settings | `src/main.ts` |
+| Update check | `src/updates.ts` |
+| Build checks (`--self-test`, `--e2e`) | `src/checks.ts` |
+| Desktop shell, log file | `src-tauri/src/main.rs`, `src-tauri/src/applog.rs` |
+
+A diagram file looks like this:
+
+```json
+{
+  "format": "novara",
+  "version": 1,
+  "nodes": [
+    { "id": "n1", "kind": "rect", "x": 0, "y": 0, "w": 168, "h": 72, "text": "Start", "color": "mint" }
+  ],
+  "edges": [
+    { "id": "e1", "from": { "node": "n1", "side": null }, "to": { "node": "n2", "side": null },
+      "label": "", "style": "elbow", "arrow": "end" }
+  ]
+}
+```
+
+- `kind`: `rect`, `pill`, `diamond`, `ellipse` or `text`.
+- `color`: `paper`, `coral`, `amber`, `mint`, `sky`, `lilac`, `rose` or `ink`.
+- `side`: `top`, `right`, `bottom`, `left`, or `null` to pick the side automatically.
+- `style`: `elbow`, `straight` or `curve`. `arrow`: `end`, `both` or `none`.
+
+Novara refuses a file from a newer format version. Bad single values fall back to defaults, so a hand-edited file still opens.
+
+</details>
+
+<details>
+<summary><strong>Update the screenshots and brand images</strong></summary>
+
+The icon, banner, social card and screenshots are made by scripts. They need Python 3.10 or later with PySide6 in a `.venv` folder.
+
+1. Create the environment once:
+   ```bash
+   python3 -m venv .venv && .venv/bin/python -m pip install PySide6
+   ```
+2. Rebuild the icon files, banner and social card from `assets/icon/novara.svg`:
+   ```bash
+   .venv/bin/python assets/make_assets.py
+   ```
+3. Retake the screenshots in `assets/screenshots/`. The script builds the front end and opens a window for a few seconds:
+   ```bash
+   .venv/bin/python assets/make_screenshots.py
+   ```
+
+> [!NOTE]
+> The screenshots use a made-up diagram and the version set in `assets/make_screenshots.py`. Update `VERSION` there after each release.
+
+</details>
+
+<details>
+<summary><strong>Creating a Release</strong></summary>
+
+Releases are built by GitHub Actions. Nothing is committed to any branch; the workflow only creates the tag and the release.
+
+1. Open the **Actions** tab and select **Release**.
+2. Select **Run workflow**.
+3. In **Use workflow from**, pick the branch. **main** makes a normal release.
+4. Pick the **Release type**:
+   - **draft:** a draft release that only you can see. Publish it on the Releases page when it is ready.
+   - **public:** a published release.
+   - **test:** builds and checks all three systems and attaches the files to the run only. It makes no version, tag or release. Use it for the first run after a change to the workflow.
+5. Pick the **Version increment**: **patch** (1.2.3 → 1.2.4), **minor** (1.2.3 → 1.3.0) or **major** (1.2.3 → 2.0.0).
+
+The workflow runs the tests first. It works out the next version from the existing tags and releases, drafts included. It builds Windows, macOS and Linux, runs each build with `--self-test`, then tags the built commit and creates the release.
+
+**Branch builds:** pick any branch other than main to build a test version, for example `v1.5.0-new-sync.1`. A draft stays private. A public branch build is a pre-release and is never offered as the latest release.
+
+No secrets are needed. The macOS app is not signed or notarised.
+
+</details>
+
+## Licence
+
+Novara is free software under the [GNU General Public License v3](LICENSE) or later. The licences of the libraries it includes are in the app under **Settings > Licences**.

@@ -1,0 +1,126 @@
+// Checks that run inside the real window of a built app: --self-test proves the build
+// works, --e2e drives the main features on copies of sample files in a work folder.
+
+import type { Editor } from "./editor";
+import { emptyDiagram, FormatError, makeEdge, makeNode, parse, serialize, type Diagram } from "./model";
+import { LIGHT } from "./palette";
+import { appInfo, finishCheck, readTextFile, thirdPartyLicenses, writeTextFile, type AppInfo } from "./platform";
+import { exportSvg } from "./render";
+import { wrapText } from "./text";
+
+class Report {
+  lines: string[] = [];
+  failed = 0;
+
+  check(name: string, ok: boolean, detail = ""): void {
+    this.lines.push(`${ok ? "PASS" : "FAIL"} ${name}${!ok && detail ? ` -- ${detail}` : ""}`);
+    if (!ok) this.failed++;
+  }
+
+  async step(name: string, fn: () => Promise<boolean | string> | boolean | string): Promise<void> {
+    try {
+      const r = await fn();
+      this.check(name, r === true, typeof r === "string" ? r : "");
+    } catch (e) {
+      this.check(name, false, e instanceof Error ? e.message : String(e));
+    }
+  }
+}
+
+/** Runs the checks for the mode the app was started in, then reports to the shell, which exits. */
+export async function runChecks(info: AppInfo, editor: Editor): Promise<void> {
+  const report = new Report();
+  try {
+    if (info.mode === "selfTest") await selfTest(report, info, editor);
+    else if (info.mode === "e2e") await endToEnd(report, info, editor);
+  } catch (e) {
+    report.check("Checks finished", false, e instanceof Error ? e.stack ?? e.message : String(e));
+  }
+  await finishCheck(report.failed === 0, report.lines);
+}
+
+function sample(): Diagram {
+  const a = makeNode("pill", 0, 0, "mint");
+  a.text = "Start";
+  const b = makeNode("diamond", 0, 180, "amber");
+  b.text = "Ready?";
+  const c = makeNode("rect", 260, 180, "sky");
+  c.text = "Ship it";
+  return { nodes: [a, b, c], edges: [makeEdge(a.id, b.id), makeEdge(b.id, c.id)] };
+}
+
+async function selfTest(r: Report, info: AppInfo, editor: Editor): Promise<void> {
+  await r.step("The window reaches the app shell", async () => (await appInfo()).version === info.version || "version differs");
+  r.check("Data folder can be written", info.dataProblem === null && info.logOk, info.dataProblem ?? "log file not open");
+  r.check("Text can be measured", wrapText("Measure this text please", 60).length > 1);
+  await r.step("Licence notices are in the build", async () => {
+    const text = await thirdPartyLicenses();
+    if (info.version.startsWith("0.0.0")) return text.length > 0 || "empty";
+    return (text.length > 1000 && !text.includes("npm run licenses")) || "notices missing";
+  });
+  await r.step("Diagram is drawn on the canvas", () => {
+    editor.load(sample());
+    editor.renderNow();
+    const svg = editor.canvasMarkup;
+    const shapes = (svg.match(/class="node"/g) ?? []).length;
+    const lines = (svg.match(/class="edge"/g) ?? []).length;
+    return (shapes === 3 && lines === 2 && svg.includes("Ship it")) || `found ${shapes} shapes and ${lines} connectors`;
+  });
+  r.check("File format reads back what it saves", JSON.stringify(parse(serialize(editor.doc))) === JSON.stringify(editor.doc));
+  r.check("SVG export works", exportSvg(editor.doc, LIGHT).includes("<svg") && exportSvg(editor.doc, LIGHT).includes("Ready?"));
+  editor.load(emptyDiagram());
+}
+
+async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void> {
+  const sep = info.workDir!.includes("\\") ? "\\" : "/";
+  const at = (name: string) => `${info.workDir}${sep}${name}`;
+
+  // 1. Open the sample diagram the check script made.
+  const opened = parse(await readTextFile(at("sample.json")));
+  editor.load(opened);
+  editor.renderNow();
+  r.check("Open sample.json", editor.doc.nodes.length === 3 && editor.doc.edges.length === 2, `${editor.doc.nodes.length} shapes`);
+  r.check("Sample shapes are drawn", (editor.canvasMarkup.match(/class="node"/g) ?? []).length === 3);
+
+  // 2. Edit: duplicate everything, undo, redo, undo again, then recolour.
+  editor.selectAll();
+  editor.duplicate();
+  r.check("Duplicate adds copies of shapes and connectors", editor.doc.nodes.length === 6 && editor.doc.edges.length === 4);
+  editor.undo();
+  r.check("Undo removes the copies", editor.doc.nodes.length === 3 && editor.doc.edges.length === 2);
+  editor.redo();
+  r.check("Redo puts them back", editor.doc.nodes.length === 6);
+  editor.undo();
+  editor.selectAll();
+  editor.setColor("lilac");
+  r.check("Colour change applies to the selection", editor.doc.nodes.every((n) => n.color === "lilac"));
+  const before = JSON.stringify(editor.doc);
+
+  // 3. Save under a new name, the same way the Save button does, and read it back.
+  await writeTextFile(at("saved.json"), serialize(editor.doc));
+  const back = parse(await readTextFile(at("saved.json")));
+  r.check("Saved file reads back the same", JSON.stringify(back) === before);
+
+  // 4. Export an SVG image.
+  await writeTextFile(at("export.svg"), exportSvg(editor.doc, LIGHT));
+  r.check("SVG export is written", (await readTextFile(at("export.svg"))).includes("<svg"));
+
+  // 5. A broken file is refused and the open diagram stays as it was.
+  let refused = false;
+  try {
+    parse(await readTextFile(at("broken.json")));
+  } catch (e) {
+    refused = e instanceof FormatError;
+  }
+  r.check("Broken file is refused with a message", refused);
+  r.check("Open diagram is unchanged after the refused file", JSON.stringify(editor.doc) === before);
+
+  // 6. Saving into a folder that does not exist fails cleanly.
+  let failed = false;
+  try {
+    await writeTextFile(at(`missing-folder${sep}x.json`), "{}");
+  } catch {
+    failed = true;
+  }
+  r.check("Save to a missing folder fails with an error", failed);
+}

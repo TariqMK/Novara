@@ -1,0 +1,65 @@
+# Private
+Meta/
+
+# Python (fixed rule, even though Novara does not use Python)
+venv/
+.venv/
+__pycache__/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Rust / Tauri build output
+src-tauri/target/
+src-tauri/gen/
+
+# App data when run from source
+Novara-data/
+
+# Logs and local env
+*.log
+.env
+.env.*
+!.env.example
+
+# OS and editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# AI tools
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.agents/
+.codex/
+.gemini/
+GEMINI.md
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.codeium/
+.continue/
+.aider*
+.clinerules
+.cline/
+.roo/
+.roomodes
+.kiro/
+.junie/
+.amazonq/
+.specstory/
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
+.mcp.json
+
+# Licence notices, made at build time by npm run licenses
+src-tauri/THIRD-PARTY-LICENSES.txt

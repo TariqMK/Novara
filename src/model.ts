@@ -1,0 +1,203 @@
+// Diagram data model and the plain JSON file format: types, defaults, parsing and saving.
+
+export const FORMAT_NAME = "novara";
+export const FORMAT_VERSION = 1;
+
+export type ShapeKind = "rect" | "pill" | "diamond" | "ellipse" | "text";
+export const SHAPE_KINDS: ShapeKind[] = ["rect", "pill", "diamond", "ellipse", "text"];
+
+export type ColorKey = "paper" | "coral" | "amber" | "mint" | "sky" | "lilac" | "rose" | "ink";
+export const COLOR_KEYS: ColorKey[] = ["paper", "coral", "amber", "mint", "sky", "lilac", "rose", "ink"];
+
+export type Side = "top" | "right" | "bottom" | "left";
+export const SIDES: Side[] = ["top", "right", "bottom", "left"];
+
+export type EdgeStyle = "elbow" | "straight" | "curve";
+export const EDGE_STYLES: EdgeStyle[] = ["elbow", "straight", "curve"];
+
+export type ArrowMode = "end" | "both" | "none";
+export const ARROW_MODES: ArrowMode[] = ["end", "both", "none"];
+
+export interface DiagramNode {
+  id: string;
+  kind: ShapeKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  color: ColorKey;
+}
+
+export interface EdgeEnd {
+  node: string;
+  /** Fixed side, or null to pick the best side from the node positions. */
+  side: Side | null;
+}
+
+export interface DiagramEdge {
+  id: string;
+  from: EdgeEnd;
+  to: EdgeEnd;
+  label: string;
+  style: EdgeStyle;
+  arrow: ArrowMode;
+}
+
+export interface Diagram {
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+}
+
+export const DEFAULT_SIZE: Record<ShapeKind, { w: number; h: number }> = {
+  rect: { w: 168, h: 72 },
+  pill: { w: 168, h: 56 },
+  diamond: { w: 148, h: 104 },
+  ellipse: { w: 136, h: 88 },
+  text: { w: 168, h: 40 },
+};
+
+export const MIN_SIZE = { w: 40, h: 32 };
+
+let idCounter = 0;
+/** Short unique id: time-based prefix plus a counter, readable in the JSON file. */
+export function newId(prefix: string): string {
+  idCounter = (idCounter + 1) % 1_000_000;
+  return `${prefix}${Date.now().toString(36)}${idCounter.toString(36)}${Math.floor(Math.random() * 1296)
+    .toString(36)
+    .padStart(2, "0")}`;
+}
+
+export function emptyDiagram(): Diagram {
+  return { nodes: [], edges: [] };
+}
+
+export function makeNode(kind: ShapeKind, cx: number, cy: number, color: ColorKey = "paper"): DiagramNode {
+  const { w, h } = DEFAULT_SIZE[kind];
+  return { id: newId("n"), kind, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, text: "", color };
+}
+
+export function makeEdge(from: string, to: string, fromSide: Side | null = null, toSide: Side | null = null): DiagramEdge {
+  return {
+    id: newId("e"),
+    from: { node: from, side: fromSide },
+    to: { node: to, side: toSide },
+    label: "",
+    style: "elbow",
+    arrow: "end",
+  };
+}
+
+export function cloneDiagram(d: Diagram): Diagram {
+  return JSON.parse(JSON.stringify(d)) as Diagram;
+}
+
+/** Converts a diagram to the text saved on disk. Numbers are rounded to keep files tidy. */
+export function serialize(d: Diagram): string {
+  const file = {
+    format: FORMAT_NAME,
+    version: FORMAT_VERSION,
+    nodes: d.nodes.map((n) => ({
+      id: n.id,
+      kind: n.kind,
+      x: round(n.x),
+      y: round(n.y),
+      w: round(n.w),
+      h: round(n.h),
+      text: n.text,
+      color: n.color,
+    })),
+    edges: d.edges.map((e) => ({
+      id: e.id,
+      from: { node: e.from.node, side: e.from.side },
+      to: { node: e.to.node, side: e.to.side },
+      label: e.label,
+      style: e.style,
+      arrow: e.arrow,
+    })),
+  };
+  return JSON.stringify(file, null, 2) + "\n";
+}
+
+export class FormatError extends Error {}
+
+/**
+ * Reads a Novara JSON file. Throws FormatError with a plain message if the file
+ * is not a Novara diagram or is from a newer version. Unknown or bad values in
+ * single fields fall back to defaults, so a hand-edited file still opens.
+ */
+export function parse(text: string): Diagram {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^﻿/, ""));
+  } catch {
+    throw new FormatError("This file is not valid JSON.");
+  }
+  if (!isObj(raw) || raw.format !== FORMAT_NAME) {
+    throw new FormatError("This file is not a Novara diagram.");
+  }
+  const version = typeof raw.version === "number" ? raw.version : 0;
+  if (version > FORMAT_VERSION) {
+    throw new FormatError(`This diagram was made by a newer version of Novara (format ${version}). Update Novara to open it.`);
+  }
+
+  const nodes: DiagramNode[] = [];
+  const ids = new Set<string>();
+  for (const r of Array.isArray(raw.nodes) ? raw.nodes : []) {
+    if (!isObj(r) || typeof r.id !== "string" || ids.has(r.id)) continue;
+    const kind = pick(r.kind, SHAPE_KINDS, "rect");
+    const def = DEFAULT_SIZE[kind];
+    ids.add(r.id);
+    nodes.push({
+      id: r.id,
+      kind,
+      x: num(r.x, 0),
+      y: num(r.y, 0),
+      w: Math.max(MIN_SIZE.w, num(r.w, def.w)),
+      h: Math.max(MIN_SIZE.h, num(r.h, def.h)),
+      text: typeof r.text === "string" ? r.text : "",
+      color: pick(r.color, COLOR_KEYS, "paper"),
+    });
+  }
+
+  const edges: DiagramEdge[] = [];
+  const edgeIds = new Set<string>();
+  for (const r of Array.isArray(raw.edges) ? raw.edges : []) {
+    if (!isObj(r) || typeof r.id !== "string" || edgeIds.has(r.id)) continue;
+    const from = end(r.from);
+    const to = end(r.to);
+    // Drop edges that point at missing nodes or at their own start node.
+    if (!from || !to || !ids.has(from.node) || !ids.has(to.node) || from.node === to.node) continue;
+    edgeIds.add(r.id);
+    edges.push({
+      id: r.id,
+      from,
+      to,
+      label: typeof r.label === "string" ? r.label : "",
+      style: pick(r.style, EDGE_STYLES, "elbow"),
+      arrow: pick(r.arrow, ARROW_MODES, "end"),
+    });
+  }
+  return { nodes, edges };
+}
+
+function end(v: unknown): EdgeEnd | null {
+  if (!isObj(v) || typeof v.node !== "string") return null;
+  return { node: v.node, side: v.side == null ? null : pick(v.side, SIDES, null as Side | null) };
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function num(v: unknown, fallback: number): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
+function pick<T>(v: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(v as T) ? (v as T) : fallback;
+}
+
+function round(v: number): number {
+  return Math.round(v * 10) / 10;
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Novara",
+  "tagline": "Flowcharts and diagrams. Offline.",
+  "subtitle": "December 2026",
+  "icon": "icon/novara.svg",
+  "icon_small": "icon/novara-small.svg",
+  "fonts": {
+    "ui": [".AppleSystemUIFont", "Segoe UI", "Ubuntu", "Cantarell", "Helvetica Neue", "Arial"],
+    "mono": [".AppleSystemUIFont", "Segoe UI", "Ubuntu", "Cantarell", "Helvetica Neue", "Arial"]
+  },
+  "accent": "#E8603C",
+  "themes": {
+    "dark": {"bg": "#16191F", "surface": "#222731", "border": "#313744",
+             "text": "#EEEBE4", "text_secondary": "#9AA0AD", "text_muted": "#9AA0AD"},
+    "light": {"bg": "#F7F5F0", "surface": "#FFFFFF", "border": "#E7E2D8",
+              "text": "#232A3B", "text_secondary": "#666C7B", "text_muted": "#666C7B"}
+  }
+}

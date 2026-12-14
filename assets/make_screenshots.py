@@ -25,7 +25,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication
 
 # ---------- Values to check before a retake ----------
-VERSION = "0.1.0"  # The newest release tag, without the "v". Shown only in the screenshots.
+VERSION = "1.1.0"  # The newest release tag, without the "v". Shown only in the screenshots.
 WIDTH, HEIGHT, SCALE = 1120, 720, 2
 SAMPLE_PATH = "/Users/alex/Documents/Diagrams/Customer returns.json"  # Made up.
 
@@ -33,13 +33,14 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "screenshots"
 
 
-def node(id, kind, x, y, w, h, text, color):
-    return {"id": id, "kind": kind, "x": x, "y": y, "w": w, "h": h, "text": text, "color": color}
+def node(id, kind, x, y, w, h, text, color, fill="solid", line="solid"):
+    return {"id": id, "kind": kind, "x": x, "y": y, "w": w, "h": h, "text": text, "color": color,
+            "fill": fill, "line": line}
 
 
-def edge(id, a, b, label="", a_side=None, b_side=None):
+def edge(id, a, b, label="", a_side=None, b_side=None, line="solid"):
     return {"id": id, "from": {"node": a, "side": a_side}, "to": {"node": b, "side": b_side},
-            "label": label, "style": "elbow", "arrow": "end"}
+            "label": label, "style": "elbow", "arrow": "end", "line": line}
 
 
 # A made-up shop's returns process, laid out left to right so the app fits it at 100%.
@@ -51,14 +52,14 @@ SAMPLE = {
         node("check", "rect", 224, 164, 168, 72, "Check the order", "paper"),
         node("days", "diamond", 448, 148, 148, 104, "Within 30 days?", "amber"),
         node("refund", "rect", 652, 40, 168, 72, "Issue refund", "mint"),
-        node("credit", "rect", 652, 288, 168, 72, "Offer store credit", "lilac"),
+        node("credit", "rect", 652, 288, 168, 72, "Offer store credit", "lilac", fill="hatch"),
         node("done", "pill", 876, 172, 168, 56, "Return closed", "ink"),
     ],
     "edges": [
         edge("e1", "start", "check"),
         edge("e2", "check", "days"),
         edge("e3", "days", "refund", "Yes", "top", "left"),
-        edge("e4", "days", "credit", "No", "bottom", "left"),
+        edge("e4", "days", "credit", "No", "bottom", "left", line="dashed"),
         edge("e5", "refund", "done", "", "right", "top"),
         edge("e6", "credit", "done", "", "right", "bottom"),
     ],

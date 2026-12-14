@@ -9,6 +9,14 @@ export const SHAPE_KINDS: ShapeKind[] = ["rect", "pill", "diamond", "ellipse", "
 export type ColorKey = "paper" | "coral" | "amber" | "mint" | "sky" | "lilac" | "rose" | "ink";
 export const COLOR_KEYS: ColorKey[] = ["paper", "coral", "amber", "mint", "sky", "lilac", "rose", "ink"];
 
+/** How a shape is filled: solid colour, no fill, or a pattern drawn in the shape's border colour. */
+export type FillStyle = "solid" | "none" | "hatch" | "cross" | "lines" | "dots";
+export const FILL_STYLES: FillStyle[] = ["solid", "none", "hatch", "cross", "lines", "dots"];
+
+/** Stroke pattern for shape borders and connectors. */
+export type LineStyle = "solid" | "dashed" | "dotted";
+export const LINE_STYLES: LineStyle[] = ["solid", "dashed", "dotted"];
+
 export type Side = "top" | "right" | "bottom" | "left";
 export const SIDES: Side[] = ["top", "right", "bottom", "left"];
 
@@ -27,6 +35,10 @@ export interface DiagramNode {
   h: number;
   text: string;
   color: ColorKey;
+  fill: FillStyle;
+  line: LineStyle;
+  /** Id shared by the shapes of one group. Absent when the shape is not in a group. */
+  group?: string;
 }
 
 export interface EdgeEnd {
@@ -42,6 +54,7 @@ export interface DiagramEdge {
   label: string;
   style: EdgeStyle;
   arrow: ArrowMode;
+  line: LineStyle;
 }
 
 export interface Diagram {
@@ -74,7 +87,7 @@ export function emptyDiagram(): Diagram {
 
 export function makeNode(kind: ShapeKind, cx: number, cy: number, color: ColorKey = "paper"): DiagramNode {
   const { w, h } = DEFAULT_SIZE[kind];
-  return { id: newId("n"), kind, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, text: "", color };
+  return { id: newId("n"), kind, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, text: "", color, fill: "solid", line: "solid" };
 }
 
 export function makeEdge(from: string, to: string, fromSide: Side | null = null, toSide: Side | null = null): DiagramEdge {
@@ -85,6 +98,7 @@ export function makeEdge(from: string, to: string, fromSide: Side | null = null,
     label: "",
     style: "elbow",
     arrow: "end",
+    line: "solid",
   };
 }
 
@@ -106,6 +120,9 @@ export function serialize(d: Diagram): string {
       h: round(n.h),
       text: n.text,
       color: n.color,
+      fill: n.fill,
+      line: n.line,
+      ...(n.group ? { group: n.group } : {}),
     })),
     edges: d.edges.map((e) => ({
       id: e.id,
@@ -114,6 +131,7 @@ export function serialize(d: Diagram): string {
       label: e.label,
       style: e.style,
       arrow: e.arrow,
+      line: e.line,
     })),
   };
   return JSON.stringify(file, null, 2) + "\n";
@@ -157,8 +175,12 @@ export function parse(text: string): Diagram {
       h: Math.max(MIN_SIZE.h, num(r.h, def.h)),
       text: typeof r.text === "string" ? r.text : "",
       color: pick(r.color, COLOR_KEYS, "paper"),
+      fill: pick(r.fill, FILL_STYLES, "solid"),
+      line: pick(r.line, LINE_STYLES, "solid"),
+      ...(typeof r.group === "string" && r.group ? { group: r.group } : {}),
     });
   }
+  dropLoneGroups(nodes);
 
   const edges: DiagramEdge[] = [];
   const edgeIds = new Set<string>();
@@ -176,9 +198,17 @@ export function parse(text: string): Diagram {
       label: typeof r.label === "string" ? r.label : "",
       style: pick(r.style, EDGE_STYLES, "elbow"),
       arrow: pick(r.arrow, ARROW_MODES, "end"),
+      line: pick(r.line, LINE_STYLES, "solid"),
     });
   }
   return { nodes, edges };
+}
+
+/** Removes the group from shapes that are the only member left in it: a group needs at least two shapes. */
+export function dropLoneGroups(nodes: DiagramNode[]): void {
+  const count = new Map<string, number>();
+  for (const n of nodes) if (n.group) count.set(n.group, (count.get(n.group) ?? 0) + 1);
+  for (const n of nodes) if (n.group && count.get(n.group)! < 2) delete n.group;
 }
 
 function end(v: unknown): EdgeEnd | null {

@@ -1,6 +1,6 @@
 // Tests for connector routing, side picking and snapping guides.
 import { describe, expect, it } from "vitest";
-import { autoSides, nearestSide, routeElbow, snapBox, type Pt } from "../src/geometry";
+import { autoSides, nearestSide, resizeBox, routeElbow, snapBox, type Pt } from "../src/geometry";
 import { wrapText } from "../src/text";
 
 function isOrthogonal(pts: Pt[]): boolean {
@@ -71,5 +71,41 @@ describe("wrapText", () => {
 
   it("wraps long text to the width", () => {
     expect(wrapText("a quick brown fox jumps over the lazy dog", 80).length).toBeGreaterThan(2);
+  });
+});
+
+describe("resizeBox", () => {
+  const o = { x: 0, y: 0, w: 160, h: 80 };
+  const min = { w: 40, h: 32 };
+  const free = { keepRatio: false, squareSnap: 0 };
+
+  it("moves the dragged corner and keeps the opposite one", () => {
+    expect(resizeBox(o, "se", 20, 10, min, free).box).toEqual({ x: 0, y: 0, w: 180, h: 90 });
+    expect(resizeBox(o, "nw", 20, 10, min, free).box).toEqual({ x: 20, y: 10, w: 140, h: 70 });
+  });
+
+  it("keeps the proportions when asked (Shift)", () => {
+    const r = resizeBox(o, "se", 40, 0, min, { keepRatio: true, squareSnap: 0 });
+    expect(r.box).toEqual({ x: 0, y: 0, w: 200, h: 100 });
+    const nw = resizeBox(o, "nw", -40, 0, min, { keepRatio: true, squareSnap: 0 });
+    expect(nw.box).toEqual({ x: -40, y: -20, w: 200, h: 100 });
+  });
+
+  it("keeps a square shape square, so a circle stays round", () => {
+    const r = resizeBox({ x: 0, y: 0, w: 100, h: 100 }, "se", 37, 5, min, { keepRatio: true, squareSnap: 0 });
+    expect(r.box.w).toBe(r.box.h);
+    expect(r.square).toBe(true);
+  });
+
+  it("snaps to equal sides when they are close", () => {
+    const r = resizeBox(o, "se", -75, 0, min, { keepRatio: false, squareSnap: 8 });
+    expect(r.box).toEqual({ x: 0, y: 0, w: 85, h: 85 });
+    expect(r.square).toBe(true);
+    expect(resizeBox(o, "se", -60, 0, min, { keepRatio: false, squareSnap: 8 }).square).toBe(false);
+  });
+
+  it("never goes below the smallest size", () => {
+    expect(resizeBox(o, "se", -500, -500, min, free).box).toMatchObject({ w: 40, h: 32 });
+    expect(resizeBox(o, "se", -500, -500, min, { keepRatio: true, squareSnap: 0 }).box).toMatchObject({ w: 64, h: 32 });
   });
 });

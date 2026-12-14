@@ -341,3 +341,39 @@ function cubicAt(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): Pt {
 export function f(v: number): string {
   return String(Math.round(v * 10) / 10);
 }
+
+export type Corner = "nw" | "ne" | "se" | "sw";
+
+export interface ResizeOptions {
+  /** Keep the original width-to-height proportions (Shift held). */
+  keepRatio: boolean;
+  /** Snap to equal width and height when they differ by at most this much. 0 turns it off. */
+  squareSnap: number;
+}
+
+/**
+ * New box for a shape when one corner is dragged by (dx, dy). The opposite corner stays put.
+ * Returns the box and whether its width and height are equal, for the square guide.
+ */
+export function resizeBox(o: Box, corner: Corner, dx: number, dy: number, min: { w: number; h: number }, opts: ResizeOptions): { box: Box; square: boolean } {
+  const west = corner.includes("w");
+  const north = corner.includes("n");
+  const ax = west ? o.x + o.w : o.x;
+  const ay = north ? o.y + o.h : o.y;
+  const px = (west ? o.x : o.x + o.w) + dx;
+  const py = (north ? o.y : o.y + o.h) + dy;
+  let w = Math.max(min.w, (px - ax) * (west ? -1 : 1));
+  let h = Math.max(min.h, (py - ay) * (north ? -1 : 1));
+  if (opts.keepRatio) {
+    const s = Math.max(w / o.w, h / o.h, min.w / o.w, min.h / o.h);
+    w = o.w * s;
+    h = o.h * s;
+  } else if (opts.squareSnap > 0 && Math.abs(w - h) <= opts.squareSnap) {
+    w = h = Math.max(w, h);
+  }
+  w = Math.round(w);
+  h = Math.round(h);
+  const x = west ? ax - w : ax;
+  const y = north ? ay - h : ay;
+  return { box: { x: Math.round(x), y: Math.round(y), w, h }, square: w === h };
+}

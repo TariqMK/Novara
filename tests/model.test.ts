@@ -1,6 +1,6 @@
 // Tests for the Novara JSON file format: saving, reading back and handling bad files.
 import { describe, expect, it } from "vitest";
-import { FormatError, makeEdge, makeNode, parse, serialize, type Diagram } from "../src/model";
+import { dropLoneGroups, FormatError, makeEdge, makeNode, parse, serialize, type Diagram } from "../src/model";
 
 function sample(): Diagram {
   const a = makeNode("rect", 0, 0);
@@ -59,5 +59,30 @@ describe("file format", () => {
     expect(d.nodes.map((n) => n.id)).toEqual(["a", "b"]);
     expect(d.edges.map((e) => e.id)).toEqual(["e1"]);
     expect(d.edges[0].from.side).toBeNull();
+  });
+
+  it("keeps fill, line style and group", () => {
+    const d = sample();
+    d.nodes[0].fill = "hatch";
+    d.nodes[0].line = "dashed";
+    d.nodes[0].group = "g1";
+    d.nodes[1].group = "g1";
+    d.edges[0].line = "dotted";
+    expect(parse(serialize(d))).toEqual(d);
+  });
+
+  it("opens v1.0 files that have no fill, line or group", () => {
+    const d = parse('{"format":"novara","version":1,"nodes":[{"id":"a"},{"id":"b"}],"edges":[{"id":"e","from":{"node":"a"},"to":{"node":"b"}}]}');
+    expect(d.nodes[0]).toMatchObject({ fill: "solid", line: "solid" });
+    expect(d.nodes[0].group).toBeUndefined();
+    expect(d.edges[0].line).toBe("solid");
+  });
+
+  it("drops a group that has only one shape left", () => {
+    const d = parse('{"format":"novara","version":1,"nodes":[{"id":"a","group":"g"},{"id":"b","group":"h"},{"id":"c","group":"h"}]}');
+    expect(d.nodes.map((n) => n.group)).toEqual([undefined, "h", "h"]);
+    delete d.nodes[2].group;
+    dropLoneGroups(d.nodes);
+    expect(d.nodes[1].group).toBeUndefined();
   });
 });

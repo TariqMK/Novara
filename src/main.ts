@@ -325,6 +325,12 @@ async function command(id: string): Promise<void> {
     case "duplicate":
       if (!typingInText()) editor.duplicate();
       return;
+    case "group":
+      if (!typingInText()) editor.groupSelection();
+      return;
+    case "ungroup":
+      if (!typingInText()) editor.ungroupSelection();
+      return;
     case "zoom-in":
       return editor.zoomAt(1.2);
     case "zoom-out":

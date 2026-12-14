@@ -94,6 +94,23 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
   editor.selectAll();
   editor.setColor("lilac");
   r.check("Colour change applies to the selection", editor.doc.nodes.every((n) => n.color === "lilac"));
+  editor.setFill("hatch");
+  editor.setLine("dashed");
+  editor.renderNow();
+  r.check(
+    "Fill and line style apply and are drawn",
+    editor.doc.nodes.every((n) => n.fill === "hatch" && n.line === "dashed") &&
+      editor.doc.edges.every((e) => e.line === "dashed") &&
+      editor.canvasMarkup.includes("<pattern") &&
+      editor.canvasMarkup.includes("stroke-dasharray"),
+  );
+  editor.groupSelection();
+  const g = editor.doc.nodes[0].group;
+  r.check("Group puts the selected shapes in one group", !!g && editor.doc.nodes.every((n) => n.group === g));
+  editor.duplicate();
+  const copyGroup = editor.doc.nodes[editor.doc.nodes.length - 1].group;
+  r.check("A duplicated group is a new group", !!copyGroup && copyGroup !== g);
+  editor.undo();
   const before = JSON.stringify(editor.doc);
 
   // 3. Save under a new name, the same way the Save button does, and read it back.
@@ -103,7 +120,8 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
 
   // 4. Export an SVG image.
   await writeTextFile(at("export.svg"), exportSvg(editor.doc, LIGHT));
-  r.check("SVG export is written", (await readTextFile(at("export.svg"))).includes("<svg"));
+  const svgText = await readTextFile(at("export.svg"));
+  r.check("SVG export is written", svgText.includes("<svg") && svgText.includes("<pattern"));
 
   // 5. A broken file is refused and the open diagram stays as it was.
   let refused = false;

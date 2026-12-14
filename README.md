@@ -19,7 +19,7 @@ Point at a shape and select one of the **+** buttons around it. Novara adds the 
 
 ### Connectors find their own way
 
-Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors and add a label such as "Yes" or "No".
+Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors, make them dashed or dotted, and add a label such as "Yes" or "No".
 
 ### Neat without effort
 
@@ -29,10 +29,14 @@ Guide lines appear when a shape lines up with another one, and the shape snaps i
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/editing-dark.png">
-  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, 5 shape types and Delete" width="840">
+  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, 5 shape types, Fill, Border and Delete" width="840">
 </picture>
 
-Use rectangles, pills, decision diamonds, ellipses and plain text, in 8 soft colours. Novara follows your system's light or dark mode.
+Use rectangles, pills, decision diamonds, ellipses and plain text, in 8 soft colours. Fill a shape with solid colour, hatching, cross-hatching, lines or dots, or leave it empty. Give its border a solid, dashed or dotted line. Novara follows your system's light or dark mode.
+
+### Groups
+
+Group shapes to move and restyle them as one. Select any shape in a group to select the whole group.
 
 ### Files that stay yours
 
@@ -98,8 +102,8 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 2. Type the text for the shape. Press **Enter** to finish, or **Shift+Enter** for a new line.
 3. Point at the shape and select a **+** button to add the next shape on that side.
 4. To connect two shapes that are already there, drag from a **+** button onto the other shape.
-5. To change a shape, select it and use the bar above it: pick a colour, a different shape or **Delete**.
-6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, the arrow ends, or **Reverse direction**. Double-click a connector to give it a label.
+5. To change a shape, select it and use the bar above it: pick a colour, a different shape, a **Fill**, a **Border** line style or **Delete**.
+6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, a **Line style** (solid, dashed or dotted), the arrow ends, or **Reverse direction**. Double-click a connector to give it a label.
 
 > [!TIP]
 > Start typing while a shape is selected to replace its text. Double-click a shape to edit the text it has.
@@ -110,6 +114,24 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 - **Zoom:** pinch on a trackpad, or hold **Ctrl** (**Cmd** on a Mac) and scroll. The buttons in the bottom-right corner also zoom and fit the whole diagram in the window.
 - **Select several shapes:** drag a box around them, or hold **Shift** and select each one.
 - **Turn off snapping for a moment:** hold **Alt** (**Option** on a Mac) while you drag.
+
+### Resize shapes
+
+1. Select a shape.
+2. Drag one of its corner handles.
+
+- **Keep the proportions:** hold **Shift** while you drag. A circle stays a circle.
+- **Make a perfect circle or square:** drag until the width and height are almost equal. The shape snaps to equal sides, and a dashed diagonal line shows it.
+- **Turn off the square snap:** hold **Alt** (**Option** on a Mac) while you drag.
+
+### Group shapes
+
+1. Select two or more shapes.
+2. Select **Group** in the bar above them, or press **Ctrl+G** (**Cmd+G** on a Mac).
+
+- **Select one shape in a group:** hold **Ctrl** (**Cmd** on a Mac) and select it.
+- **Ungroup:** select the group, then select **Ungroup** in the bar, or press **Ctrl+Shift+G** (**Shift+Cmd+G** on a Mac).
+- **Edit the text of a grouped shape:** double-click it.
 
 ### Save, open and export
 
@@ -198,11 +220,12 @@ A diagram file looks like this:
   "format": "novara",
   "version": 1,
   "nodes": [
-    { "id": "n1", "kind": "rect", "x": 0, "y": 0, "w": 168, "h": 72, "text": "Start", "color": "mint" }
+    { "id": "n1", "kind": "rect", "x": 0, "y": 0, "w": 168, "h": 72, "text": "Start", "color": "mint",
+      "fill": "solid", "line": "solid", "group": "g1" }
   ],
   "edges": [
     { "id": "e1", "from": { "node": "n1", "side": null }, "to": { "node": "n2", "side": null },
-      "label": "", "style": "elbow", "arrow": "end" }
+      "label": "", "style": "elbow", "arrow": "end", "line": "dashed" }
   ]
 }
 ```
@@ -210,7 +233,11 @@ A diagram file looks like this:
 - `kind`: `rect`, `pill`, `diamond`, `ellipse` or `text`.
 - `color`: `paper`, `coral`, `amber`, `mint`, `sky`, `lilac`, `rose` or `ink`.
 - `side`: `top`, `right`, `bottom`, `left`, or `null` to pick the side automatically.
+- `fill`: `solid`, `none`, `hatch`, `cross`, `lines` or `dots`.
+- `line`: `solid`, `dashed` or `dotted`, for shape borders and connectors.
+- `group`: optional. Shapes with the same value are one group. A group needs at least two shapes.
 - `style`: `elbow`, `straight` or `curve`. `arrow`: `end`, `both` or `none`.
+- A file without `fill`, `line` or `group` (from Novara 1.0) opens with solid fills and lines, and no groups.
 
 Novara refuses a file from a newer format version. Bad single values fall back to defaults, so a hand-edited file still opens.
 

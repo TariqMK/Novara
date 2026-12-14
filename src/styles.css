@@ -401,6 +401,8 @@ button:focus-visible {
 .swatch {
   width: 26px;
   height: 26px;
+  /* Buttons keep the browser's side padding, which pushed the dot right of the ring's centre. */
+  padding: 0;
   margin: 0 1px;
   border-radius: 50%;
   display: grid;
@@ -422,6 +424,41 @@ button:focus-visible {
 
 .swatch.on {
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+.drop {
+  position: relative;
+}
+
+.drop-btn {
+  width: auto;
+  padding: 0 4px 0 7px;
+  grid-auto-flow: column;
+  gap: 2px;
+}
+
+.drop-btn .chev {
+  width: 10px;
+  height: 10px;
+  color: var(--muted);
+}
+
+.drop-btn.open {
+  background: var(--hover);
+}
+
+.drop-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
 }
 
 .toast {

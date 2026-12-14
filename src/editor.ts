@@ -9,17 +9,22 @@ import {
   heightForLines,
   intersects,
   nearestSide,
+  resizeBox,
   snapBox,
   textWidth,
   f,
   type Box,
+  type Corner,
   type Guide,
   type Pt,
 } from "./geometry";
 import { History } from "./history";
 import {
   cloneDiagram,
+  dropLoneGroups,
   emptyDiagram,
+  FILL_STYLES,
+  LINE_STYLES,
   makeEdge,
   makeNode,
   MIN_SIZE,
@@ -32,6 +37,8 @@ import {
   type DiagramEdge,
   type DiagramNode,
   type EdgeStyle,
+  type FillStyle,
+  type LineStyle,
   type ShapeKind,
   type Side,
 } from "./model";
@@ -48,7 +55,7 @@ const NEW_NODE_GAP = 72;
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 const isMac = navigator.platform.toUpperCase().includes("MAC");
-type Corner = "nw" | "ne" | "se" | "sw";
+type CtxMenu = "fill" | "line";
 
 type Drag =
   | { type: "move"; start: Pt; orig: Map<string, Pt>; recorded: boolean; moved: boolean }
@@ -91,6 +98,10 @@ export class Editor {
   private pasteCount = 0;
   private frame = 0;
   private ctxKey = "";
+  /** Open drop-down in the context toolbar, if any. */
+  private ctxMenu: CtxMenu | null = null;
+  /** Shape box shown with a square guide while a resize has equal width and height. */
+  private squareGuide: Box | null = null;
   /**
    * A hidden text box that holds the keyboard focus while no text is being edited.
    * The system Copy, Cut and Paste commands only work when something text-like has focus,
@@ -290,6 +301,7 @@ export class Editor {
   private pointerDown(e: PointerEvent): void {
     if (e.button === 2) return;
     this.finishEditing();
+    this.ctxMenu = null;
     this.focusCanvas();
     const p = this.toWorld(e.clientX, e.clientY);
     const t = e.target as Element;
@@ -327,11 +339,14 @@ export class Editor {
     const hit = t.closest("[data-id]");
     const id = hit?.getAttribute("data-id") ?? null;
     if (id) {
+      // A click selects the whole group; Cmd-click (Ctrl-click on Windows and Linux) picks one shape in it.
+      const direct = isMac ? e.metaKey : e.ctrlKey;
+      const ids = direct ? [id] : this.withGroup(id);
       if (e.shiftKey) {
-        if (this.sel.has(id)) this.sel.delete(id);
-        else this.sel.add(id);
-      } else if (!this.sel.has(id)) {
-        this.sel = new Set([id]);
+        if (ids.every((i) => this.sel.has(i))) ids.forEach((i) => this.sel.delete(i));
+        else ids.forEach((i) => this.sel.add(i));
+      } else if (direct || !this.sel.has(id)) {
+        this.sel = new Set(ids);
       }
       if (this.node(id) && this.sel.has(id)) {
         const orig = new Map<string, Pt>();
@@ -392,7 +407,7 @@ export class Editor {
         d.cur = p;
         const r = rectFrom(d.start, d.cur);
         this.sel = new Set(d.base);
-        for (const n of this.doc.nodes) if (intersects(r, n)) this.sel.add(n.id);
+        for (const n of this.doc.nodes) if (intersects(r, n)) this.withGroup(n.id).forEach((i) => this.sel.add(i));
         const byId = this.byId();
         for (const ed of this.doc.edges) {
           const g = edgeGeom(ed, byId);
@@ -412,18 +427,11 @@ export class Editor {
           this.history.record(this.doc);
           d.recorded = true;
         }
-        const dx = p.x - d.start.x;
-        const dy = p.y - d.start.y;
-        const o = d.orig;
-        let x1 = o.x;
-        let y1 = o.y;
-        let x2 = o.x + o.w;
-        let y2 = o.y + o.h;
-        if (d.corner.includes("w")) x1 = Math.min(x2 - MIN_SIZE.w, o.x + dx);
-        if (d.corner.includes("e")) x2 = Math.max(x1 + MIN_SIZE.w, o.x + o.w + dx);
-        if (d.corner.includes("n")) y1 = Math.min(y2 - MIN_SIZE.h, o.y + dy);
-        if (d.corner.includes("s")) y2 = Math.max(y1 + MIN_SIZE.h, o.y + o.h + dy);
-        Object.assign(n, { x: Math.round(x1), y: Math.round(y1), w: Math.round(x2 - x1), h: Math.round(y2 - y1) });
+        // Shift keeps the proportions. Otherwise the size snaps to a square near equal sides; Alt turns that off.
+        const snap = e.altKey || e.shiftKey || n.kind === "text" ? 0 : 8 / this.view.z;
+        const r = resizeBox(d.orig, d.corner, p.x - d.start.x, p.y - d.start.y, MIN_SIZE, { keepRatio: e.shiftKey, squareSnap: snap });
+        Object.assign(n, r.box);
+        this.squareGuide = r.square && n.kind !== "text" ? r.box : null;
         break;
       }
     }
@@ -434,6 +442,7 @@ export class Editor {
     const d = this.drag;
     this.drag = null;
     this.guides = [];
+    this.squareGuide = null;
     this.svg.classList.remove("panning");
     if (this.svg.hasPointerCapture(e.pointerId)) this.svg.releasePointerCapture(e.pointerId);
     if (!d) return;
@@ -523,6 +532,7 @@ export class Editor {
     if (mod && k === "y") return void (e.preventDefault(), this.redo());
     if (mod && k === "a") return void (e.preventDefault(), this.selectAll());
     if (mod && k === "d") return void (e.preventDefault(), this.duplicate());
+    if (mod && k === "g") return void (e.preventDefault(), e.shiftKey ? this.ungroupSelection() : this.groupSelection());
     // Copy, Cut and Paste arrive as the system's clipboard events (see clipboardEvent).
     if (mod && (k === "c" || k === "x" || k === "v")) return;
     if (mod && (k === "=" || k === "+")) return void (e.preventDefault(), this.zoomAt(1.2));
@@ -533,6 +543,7 @@ export class Editor {
 
     if (e.key === "Delete" || e.key === "Backspace") return void (e.preventDefault(), this.deleteSelection());
     if (e.key === "Escape") {
+      this.ctxMenu = null;
       this.setTool("select");
       this.sel.clear();
       this.render();
@@ -570,6 +581,7 @@ export class Editor {
     if (!src) return;
     const kind = src.kind === "text" ? "rect" : src.kind;
     const n: DiagramNode = { ...src, id: newId("n"), kind, text: "" };
+    delete n.group;
     const dir = DIR[side];
     n.x = src.x + dir.x * (src.w + NEW_NODE_GAP);
     n.y = src.y + dir.y * (src.h + NEW_NODE_GAP);
@@ -596,6 +608,7 @@ export class Editor {
     if (!src) return;
     const kind = src.kind === "text" ? "rect" : src.kind;
     const n: DiagramNode = { ...src, id: newId("n"), kind, text: "", x: Math.round(p.x - src.w / 2), y: Math.round(p.y - src.h / 2) };
+    delete n.group;
     this.change(() => {
       this.doc.nodes.push(n);
       this.doc.edges.push(makeEdge(src.id, n.id));
@@ -617,6 +630,7 @@ export class Editor {
       this.doc.nodes = this.doc.nodes.filter((n) => !this.sel.has(n.id));
       const left = new Set(this.doc.nodes.map((n) => n.id));
       this.doc.edges = this.doc.edges.filter((e) => !this.sel.has(e.id) && left.has(e.from.node) && left.has(e.to.node));
+      dropLoneGroups(this.doc.nodes);
     });
     this.sel.clear();
     this.hover = null;
@@ -706,11 +720,19 @@ export class Editor {
   /** Inserts a copy of some shapes and the connectors between them, with new ids, shifted by an offset. */
   private insertCopy(part: Diagram, offset: number): void {
     const map = new Map<string, string>();
+    const groups = new Map<string, string>();
     const nodes = part.nodes.map((n) => {
       const id = newId("n");
       map.set(n.id, id);
-      return { ...n, id, x: n.x + offset, y: n.y + offset };
+      const copy: DiagramNode = { ...n, id, x: n.x + offset, y: n.y + offset };
+      // Copies of grouped shapes form a new group of their own.
+      if (n.group) {
+        if (!groups.has(n.group)) groups.set(n.group, newId("g"));
+        copy.group = groups.get(n.group)!;
+      }
+      return copy;
     });
+    dropLoneGroups(nodes);
     const edges = part.edges.map((e) => ({
       ...e,
       id: newId("e"),
@@ -736,6 +758,58 @@ export class Editor {
         if (this.sel.has(n.id)) n.kind = k;
       }),
     );
+  }
+
+  setFill(fill: FillStyle): void {
+    this.change(() => this.doc.nodes.forEach((n) => this.sel.has(n.id) && (n.fill = fill)));
+  }
+
+  /** Sets the line style of the selected shapes' borders and the selected connectors. */
+  setLine(line: LineStyle): void {
+    this.change(() => {
+      this.doc.nodes.forEach((n) => this.sel.has(n.id) && (n.line = line));
+      this.doc.edges.forEach((e) => this.sel.has(e.id) && (e.line = line));
+    });
+  }
+
+  /** Ids of the shapes in the same group as a shape, or just the shape when it is not grouped. */
+  private withGroup(id: string): string[] {
+    const g = this.node(id)?.group;
+    return g ? this.doc.nodes.filter((n) => n.group === g).map((n) => n.id) : [id];
+  }
+
+  private selectedNodes(): DiagramNode[] {
+    return this.doc.nodes.filter((n) => this.sel.has(n.id));
+  }
+
+  /** True when the selected shapes are not already exactly one group. */
+  get canGroup(): boolean {
+    const nodes = this.selectedNodes();
+    if (nodes.length < 2) return false;
+    const g = nodes[0].group;
+    return !g || nodes.some((n) => n.group !== g) || this.doc.nodes.some((n) => n.group === g && !this.sel.has(n.id));
+  }
+
+  get canUngroup(): boolean {
+    return this.selectedNodes().some((n) => n.group);
+  }
+
+  /** Puts the selected shapes in one new group. Shapes already in other groups move into it. */
+  groupSelection(): void {
+    if (!this.canGroup) return;
+    const g = newId("g");
+    this.change(() => {
+      this.selectedNodes().forEach((n) => (n.group = g));
+      dropLoneGroups(this.doc.nodes);
+    });
+  }
+
+  ungroupSelection(): void {
+    if (!this.canUngroup) return;
+    this.change(() => {
+      const groups = new Set(this.selectedNodes().map((n) => n.group));
+      this.doc.nodes.forEach((n) => n.group && groups.has(n.group) && delete n.group);
+    });
   }
 
   setEdgeStyle(s: EdgeStyle): void {
@@ -870,7 +944,7 @@ export class Editor {
     const { x, y, z } = this.view;
     const theme = this.theme;
     this.world.setAttribute("transform", `translate(${x} ${y}) scale(${z})`);
-    this.defsHost.innerHTML = defs(theme, ACCENT);
+    this.defsHost.innerHTML = defs(theme, ACCENT, this.doc.nodes);
     const gridSize = 24 * z;
     this.host.style.setProperty("--grid-size", `${gridSize}px`);
     this.host.style.setProperty("--grid-x", `${x}px`);
@@ -898,6 +972,25 @@ export class Editor {
       if (!n) continue;
       const pad = 5 / z;
       out += `<rect class="sel-outline" x="${f(n.x - pad)}" y="${f(n.y - pad)}" width="${f(n.w + pad * 2)}" height="${f(n.h + pad * 2)}" rx="${f(14 / z)}" fill="none" stroke="${ACCENT}" stroke-width="${f(sw)}"/>`;
+    }
+
+    // Groups with a selected shape get a dashed outline around the whole group.
+    const groups = new Set<string>();
+    for (const id of this.sel) {
+      const g = byId.get(id)?.group;
+      if (g) groups.add(g);
+    }
+    for (const g of groups) {
+      const b = boundsOf(this.doc.nodes.filter((n) => n.group === g))!;
+      const pad = 12 / z;
+      out += `<rect class="group-outline" x="${f(b.x - pad)}" y="${f(b.y - pad)}" width="${f(b.w + pad * 2)}" height="${f(b.h + pad * 2)}" rx="${f(16 / z)}" fill="none" stroke="${ACCENT}" stroke-opacity="0.7" stroke-width="${f(1 / z)}" stroke-dasharray="${f(5 / z)} ${f(4 / z)}"/>`;
+    }
+
+    // While a resize has equal sides, a dashed diagonal shows the shape is square (or a circle).
+    if (this.squareGuide) {
+      const b = this.squareGuide;
+      const ext = 10 / z;
+      out += `<path d="M${f(b.x - ext)} ${f(b.y - ext)} L${f(b.x + b.w + ext)} ${f(b.y + b.h + ext)}" stroke="${ACCENT}" stroke-width="${f(1 / z)}" stroke-dasharray="${f(4 / z)} ${f(3 / z)}"/>`;
     }
 
     // Hovered shape that is not selected gets a light outline (text shapes have no border of their own).
@@ -981,10 +1074,11 @@ export class Editor {
       bar.hidden = true;
       return;
     }
-    const key = `${this.theme.name}|${nodes.map((n) => n.color + n.kind).join()}|${edges.map((e) => e.style + e.arrow).join()}`;
+    const group = this.canGroup ? "g" : this.canUngroup ? "u" : "";
+    const key = `${this.theme.name}|${this.ctxMenu}|${group}|${nodes.map((n) => n.color + n.kind + n.fill + n.line).join()}|${edges.map((e) => e.style + e.arrow + e.line).join()}`;
     if (key !== this.ctxKey) {
       this.ctxKey = key;
-      bar.innerHTML = nodes.length ? nodeBar(nodes, this.theme) : edgeBar(edges);
+      bar.innerHTML = nodes.length ? nodeBar(nodes, edges, this.theme, this.ctxMenu, group) : edgeBar(edges, this.ctxMenu);
     }
     bar.hidden = false;
 
@@ -1011,7 +1105,14 @@ export class Editor {
     const btn = (e.target as Element).closest<HTMLElement>("[data-act]");
     if (!btn) return;
     const v = btn.dataset.val ?? "";
-    switch (btn.dataset.act) {
+    const act = btn.dataset.act;
+    if (act === "menu") {
+      this.ctxMenu = this.ctxMenu === v ? null : (v as CtxMenu);
+      this.render();
+      return;
+    }
+    this.ctxMenu = null;
+    switch (act) {
       case "color":
         this.setColor(v as ColorKey);
         break;
@@ -1026,6 +1127,18 @@ export class Editor {
         break;
       case "reverse":
         this.reverseEdges();
+        break;
+      case "fill":
+        this.setFill(v as FillStyle);
+        break;
+      case "line":
+        this.setLine(v as LineStyle);
+        break;
+      case "group":
+        this.groupSelection();
+        break;
+      case "ungroup":
+        this.ungroupSelection();
         break;
       case "delete":
         this.deleteSelection();
@@ -1058,7 +1171,67 @@ export function shapeIcon(k: ShapeKind): string {
 
 const TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7 H19 M10 7 V5 H14 V7 M7 7 L8 19 H16 L17 7"/></svg>`;
 
-function nodeBar(nodes: DiagramNode[], theme: Theme): string {
+const svgIcon = (body: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+const FILL_BOX = `<rect x="4" y="4" width="16" height="16" rx="3.5"/>`;
+const FILL_ICONS: Record<FillStyle, string> = {
+  solid: `<rect x="4" y="4" width="16" height="16" rx="3.5" fill="currentColor" fill-opacity="0.3"/>`,
+  none: FILL_BOX,
+  hatch: `${FILL_BOX}<path d="M4.5 11.5 L11.5 4.5 M5 19 L19 5 M12.5 19.5 L19.5 12.5" stroke-width="1.3"/>`,
+  cross: `${FILL_BOX}<path d="M4.5 11.5 L11.5 4.5 M5 19 L19 5 M12.5 19.5 L19.5 12.5 M4.5 12.5 L11.5 19.5 M5 5 L19 19 M12.5 4.5 L19.5 11.5" stroke-width="1.1"/>`,
+  lines: `${FILL_BOX}<path d="M4 9.5 H20 M4 14.5 H20" stroke-width="1.3"/>`,
+  dots: `${FILL_BOX}<g fill="currentColor" stroke="none"><circle cx="9" cy="9" r="1.3"/><circle cx="15" cy="9" r="1.3"/><circle cx="9" cy="15" r="1.3"/><circle cx="15" cy="15" r="1.3"/></g>`,
+};
+const FILL_NAMES: Record<FillStyle, string> = {
+  solid: "Solid",
+  none: "No fill",
+  hatch: "Hatched",
+  cross: "Cross-hatched",
+  lines: "Lines",
+  dots: "Dots",
+};
+
+const LINE_ICONS: Record<LineStyle, string> = {
+  solid: `<path d="M4 12 H20"/>`,
+  dashed: `<path d="M4 12 H20" stroke-dasharray="4.5 3.5" stroke-linecap="butt"/>`,
+  dotted: `<path d="M4.5 12 H20" stroke-dasharray="0 3.8" stroke-width="2.3"/>`,
+};
+const LINE_NAMES: Record<LineStyle, string> = { solid: "Solid line", dashed: "Dashed line", dotted: "Dotted line" };
+
+const CHEVRON = `<svg class="chev" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4 L5 6.5 L7.5 4"/></svg>`;
+
+/** A toolbar button that opens a small menu of options, showing the current value's icon. */
+function dropDown<T extends string>(
+  menu: CtxMenu,
+  title: string,
+  values: readonly T[],
+  icons: Record<T, string>,
+  names: Record<T, string>,
+  current: T | null,
+  open: boolean,
+): string {
+  const items = values
+    .map((v) => `<button class="icon${v === current ? " on" : ""}" data-act="${menu}" data-val="${v}" title="${names[v]}" aria-label="${names[v]}">${svgIcon(icons[v])}</button>`)
+    .join("");
+  return (
+    `<div class="drop"><button class="icon drop-btn${open ? " open" : ""}" data-act="menu" data-val="${menu}" title="${title}" aria-label="${title}" aria-expanded="${open}">` +
+    `${svgIcon(icons[current ?? values[0]])}${CHEVRON}</button>` +
+    (open ? `<div class="drop-menu" role="menu">${items}</div>` : "") +
+    `</div>`
+  );
+}
+
+/** The value every item shares, or null when they differ. */
+function shared<T, V>(items: T[], get: (t: T) => V): V | null {
+  const v = get(items[0]);
+  return items.every((i) => get(i) === v) ? v : null;
+}
+
+const GROUP_ICON = svgIcon(`<rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-dasharray="2.5 2.5" stroke-width="1.3"/><rect x="7" y="7" width="5.5" height="5.5" rx="1.2"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2"/>`);
+const UNGROUP_ICON = svgIcon(`<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/><path d="M14 6.5 H18 M6.5 14 V18" stroke-width="1.3"/>`);
+
+function nodeBar(nodes: DiagramNode[], edges: DiagramEdge[], theme: Theme, menu: CtxMenu | null, group: string): string {
   const colors = Object.entries(theme.shapes)
     .map(([key, c]) => {
       const on = nodes.every((n) => n.color === key);
@@ -1071,10 +1244,25 @@ function nodeBar(nodes: DiagramNode[], theme: Theme): string {
       return `<button class="icon${on ? " on" : ""}" data-act="kind" data-val="${k}" title="${SHAPE_LABELS[k]}">${shapeIcon(k)}</button>`;
     })
     .join("");
-  return `<div class="group">${colors}</div><span class="sep"></span><div class="group">${kinds}</div><span class="sep"></span><button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
+  // Fill and border style only apply to shapes with an outline, not to text.
+  const outlined = nodes.filter((n) => n.kind !== "text");
+  const styles = outlined.length
+    ? `<span class="sep"></span><div class="group">` +
+      dropDown("fill", "Fill", FILL_STYLES, FILL_ICONS, FILL_NAMES, shared(outlined, (n) => n.fill), menu === "fill") +
+      dropDown("line", "Border", LINE_STYLES, LINE_ICONS, LINE_NAMES, shared([...outlined, ...edges], (n) => n.line), menu === "line") +
+      `</div>`
+    : "";
+  const mod = isMac ? "⌘" : "Ctrl+";
+  const grouping =
+    group === "g"
+      ? `<button class="icon" data-act="group" title="Group (${mod}G)" aria-label="Group">${GROUP_ICON}</button>`
+      : group === "u"
+        ? `<button class="icon" data-act="ungroup" title="Ungroup (${isMac ? "⇧⌘G" : "Ctrl+Shift+G"})" aria-label="Ungroup">${UNGROUP_ICON}</button>`
+        : "";
+  return `<div class="group">${colors}</div><span class="sep"></span><div class="group">${kinds}</div>${styles}<span class="sep"></span>${grouping}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
 }
 
-function edgeBar(edges: DiagramEdge[]): string {
+function edgeBar(edges: DiagramEdge[], menu: CtxMenu | null): string {
   const styleIcon: Record<EdgeStyle, string> = {
     elbow: `<path d="M4 18 H11 Q12 18 12 17 V7 Q12 6 13 6 H20"/>`,
     straight: `<path d="M4 19 L20 5"/>`,
@@ -1091,7 +1279,8 @@ function edgeBar(edges: DiagramEdge[]): string {
   const styles = (Object.keys(styleIcon) as EdgeStyle[]).map((s) => btn("style", s, styleIcon[s], edges.every((e) => e.style === s))).join("");
   const arrows = (Object.keys(arrowIcon) as ArrowMode[]).map((a) => btn("arrow", a, arrowIcon[a], edges.every((e) => e.arrow === a))).join("");
   const reverse = `<button class="icon" data-act="reverse" title="Reverse direction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9 H18 M14 5 L18 9 L14 13 M19 15 H6 M10 11 L6 15 L10 19"/></svg></button>`;
-  return `<div class="group">${styles}</div><span class="sep"></span><div class="group">${arrows}${reverse}</div><span class="sep"></span><button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
+  const line = dropDown("line", "Line style", LINE_STYLES, LINE_ICONS, LINE_NAMES, shared(edges, (e) => e.line), menu === "line");
+  return `<div class="group">${styles}${line}</div><span class="sep"></span><div class="group">${arrows}${reverse}</div><span class="sep"></span><button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
 }
 
 // ---------- Helpers ----------

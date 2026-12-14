@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 const APP_NAME: &str = "Novara";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -256,6 +256,10 @@ fn end_check(state: &AppState, ok: bool, lines: &[String]) {
     }
     let _ = out.flush();
     applog::info("app", applog::SESSION_END);
+    // The self-test's data folder is temporary; leave nothing behind.
+    if matches!(state.mode, Mode::SelfTest) {
+        let _ = fs::remove_dir_all(&state.data_dir);
+    }
     std::process::exit(if ok { 0 } else { 1 });
 }
 
@@ -544,6 +548,7 @@ fn main() {
             {
                 let menu = build_menu(&handle)?;
                 app.set_menu(menu)?;
+                use tauri::Emitter;
                 app.on_menu_event(|app, event| {
                     let id: String = event.id().0.clone();
                     let _ = app.emit_to("main", "menu", id);

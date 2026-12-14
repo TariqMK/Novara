@@ -1,0 +1,222 @@
+<!doctype html>
+<!-- Novara product page: what the app does, live previews of the editor, privacy and downloads. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Novara · Flowcharts and diagrams. Offline.</title>
+    <meta name="description" content="Novara is a free desktop app for Windows, macOS and Linux. Draw clear, good-looking flowcharts on your own computer. Works offline. Sends no data." />
+    <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16191F" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Novara · Flowcharts and diagrams. Offline." />
+    <meta property="og:description" content="A free desktop app for clear, good-looking flowcharts. Works offline. Sends no data." />
+    <meta property="og:url" content="https://tariqmk.github.io/Novara/" />
+    <meta property="og:image" content="https://tariqmk.github.io/Novara/social-card.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Novara · Flowcharts and diagrams. Offline." />
+    <meta name="twitter:description" content="A free desktop app for clear, good-looking flowcharts. Works offline. Sends no data." />
+    <meta name="twitter:image" content="https://tariqmk.github.io/Novara/social-card.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="#top" aria-label="Novara home">
+          <img src="icon.svg" alt="" width="28" height="28" />
+          <span>Novara</span>
+        </a>
+        <nav class="nav-links" aria-label="Sections">
+          <a href="#features">Features</a>
+          <a href="#download">Download</a>
+          <a href="https://github.com/TariqMK/Novara">GitHub</a>
+        </nav>
+        <a class="btn btn-small btn-primary" href="#download">Download</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="wrap hero-text">
+          <h1>Flowcharts and diagrams.<br />Offline.</h1>
+          <p class="lead">Draw clear, good-looking flowcharts on your own computer, for free. Each diagram is a plain file that you keep.</p>
+          <div class="actions">
+            <a class="btn btn-primary" id="hero-download" href="https://github.com/TariqMK/Novara/releases/latest">Download Novara</a>
+            <a class="btn btn-ghost" href="https://github.com/TariqMK/Novara">View source</a>
+          </div>
+          <p class="meta" id="hero-meta">Free · Windows, macOS, Linux · Offline · No tracking</p>
+        </div>
+
+        <div class="wrap">
+          <div class="window" aria-label="Novara editor preview: a customer returns flowchart" role="img">
+            <div class="topbar">
+              <div class="tb-brand">
+                <svg class="tb-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.55 15 V10.1 Q5.55 3.7 12 3.7 Q18.45 3.7 18.45 10.1 V15" fill="none" stroke="var(--muted)" stroke-width="3" stroke-linecap="round"/><rect x="1.05" y="14.6" width="9" height="7.1" rx="2.25" fill="currentColor"/><rect x="13.95" y="14.6" width="9" height="7.1" rx="2.25" fill="var(--accent)"/></svg>
+                <span class="tb-name">Novara</span>
+                <span class="tb-version" id="pv-version"></span>
+                <span class="tb-divider"></span>
+                <span class="tb-file">Customer returns</span>
+              </div>
+              <div class="tb-actions">
+                <span class="tb-btn hide-sm">New</span>
+                <span class="tb-btn hide-sm">Open…</span>
+                <span class="tb-btn hide-sm">Save</span>
+                <span class="tb-btn tb-primary">Export SVG</span>
+              </div>
+            </div>
+            <div class="canvas-area">
+              <svg class="canvas" id="hero-canvas" viewBox="-90 -106 1224 612" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+              <div class="float toolbar hide-sm" aria-hidden="true">
+                <span class="tool on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 4 L18 12.5 L12.5 13.5 L9.5 19 Z"/></svg></span>
+                <span class="tool-sep"></span>
+                <span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="6" width="18" height="12" rx="3"/></svg></span>
+                <span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="7" width="20" height="10" rx="5"/></svg></span>
+                <span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 L21 12 L12 21 L3 12 Z" stroke-linejoin="round"/></svg></span>
+                <span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg></span>
+                <span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 7 V5 H18 V7 M12 5 V19 M9 19 H15" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </div>
+              <div class="float zoom hide-sm" aria-hidden="true">
+                <span class="tool">−</span><span class="zoom-val">100%</span><span class="tool">+</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="principles wrap" aria-label="Why Novara">
+        <div>
+          <h2>Stays on your computer</h2>
+          <p>Works offline. No accounts, no tracking, no adverts. Novara goes online only when you check for updates or report a problem.</p>
+        </div>
+        <div>
+          <h2>Files you own</h2>
+          <p>Each diagram is one plain JSON file, saved where you choose. Any text editor opens it, and it works with backups.</p>
+        </div>
+        <div>
+          <h2>Free, with nothing to sign up for</h2>
+          <p>Download it and start drawing. Novara is open source under the GPL v3 licence.</p>
+        </div>
+      </section>
+
+      <section class="features wrap" id="features">
+        <h2 class="section-title">Your diagram stays tidy while you think</h2>
+
+        <article class="panel panel-wide">
+          <div class="panel-text">
+            <span class="keys"><kbd>+</kbd></span>
+            <h3>The next step is one click away</h3>
+            <p>Point at a shape and select a +. The next shape appears on that side, already connected. Drag a + onto another shape to join the two.</p>
+          </div>
+          <div class="panel-canvas"><svg class="canvas" id="demo-connect" viewBox="0 0 440 248" aria-hidden="true"></svg></div>
+        </article>
+
+        <div class="panel-pair">
+          <article class="panel">
+            <div class="panel-text">
+              <span class="keys"><kbd>Drag</kbd></span>
+              <h3>Connectors find their own way</h3>
+              <p>Move a shape and its connectors follow. They leave from the side that faces the other shape and bend at neat right angles.</p>
+            </div>
+            <div class="panel-canvas"><svg class="canvas" id="demo-route" viewBox="0 0 440 248" aria-hidden="true"></svg></div>
+          </article>
+          <article class="panel">
+            <div class="panel-text">
+              <span class="keys"><kbd>Alt</kbd></span>
+              <h3>Lined up without measuring</h3>
+              <p>A guide line appears when a shape lines up with another, and it snaps into line. Hold Alt to place it freely.</p>
+            </div>
+            <div class="panel-canvas"><svg class="canvas" id="demo-snap" viewBox="0 0 440 248" aria-hidden="true"></svg></div>
+          </article>
+        </div>
+
+        <article class="panel panel-wide">
+          <div class="panel-text">
+            <span class="keys"><kbd>Select</kbd></span>
+            <h3>Five shapes, eight soft colours</h3>
+            <p>Select a shape and pick its colour or kind from the bar above it. Novara follows your system's light or dark mode.</p>
+          </div>
+          <div class="panel-canvas"><svg class="canvas" id="demo-style" viewBox="0 0 440 248" aria-hidden="true"></svg></div>
+        </article>
+
+        <ul class="grid" aria-label="Everything Novara does">
+          <li><strong>The next step in one click</strong><span>A + on each side adds a connected shape.</span></li>
+          <li><strong>Connectors that route themselves</strong><span>They follow when you move a shape.</span></li>
+          <li><strong>Elbow, straight or curved</strong><span>Pick the arrow ends, or reverse the direction.</span></li>
+          <li><strong>Labels on connectors</strong><span>Double-click a connector to add "Yes" or "No".</span></li>
+          <li><strong>Guide lines that snap</strong><span>Shapes line up with each other as you drag.</span></li>
+          <li><strong>Five shapes, eight colours</strong><span>Rectangles, pills, diamonds, ellipses and text.</span></li>
+          <li><strong>Light and dark</strong><span>Follows your system's appearance.</span></li>
+          <li><strong>Plain JSON files</strong><span>Readable in any text editor. Good for backups.</span></li>
+          <li><strong>Export as SVG</strong><span>Stays sharp in browsers, documents and design apps.</span></li>
+          <li><strong>Pan, zoom and fit</strong><span>Scroll, pinch, or fit the whole diagram.</span></li>
+          <li><strong>Select many at once</strong><span>Drag a box around shapes, or hold Shift.</span></li>
+          <li><strong>No lost work</strong><span>Novara asks before it closes over unsaved changes.</span></li>
+        </ul>
+      </section>
+
+      <section class="download wrap" id="download">
+        <h2 class="section-title">Download Novara</h2>
+        <p class="dl-version" id="dl-version">Free · Latest release on GitHub</p>
+        <div class="platforms">
+          <div class="platform" data-os="windows">
+            <h3>Windows</h3>
+            <p class="req">Windows 10 or 11 · <span class="size">.exe</span></p>
+            <p>One file. Put it in a folder you can write to, such as Documents. If Windows shows "Windows protected your PC", select More info, then Run anyway.</p>
+            <a class="btn btn-ghost get" href="https://github.com/TariqMK/Novara/releases/latest">Download for Windows</a>
+          </div>
+          <div class="platform" data-os="macos">
+            <h3>macOS</h3>
+            <p class="req">Apple silicon (M1 or later) · <span class="size">.zip</span></p>
+            <p>Open the zip and move Novara to Applications. Novara isn't notarised by Apple, so macOS warns you the first time you open it.</p>
+            <a class="btn btn-ghost get" href="https://github.com/TariqMK/Novara/releases/latest">Download for macOS</a>
+            <details class="first-open">
+              <summary>First time opening it? Here's how</summary>
+              <ol>
+                <li>Open Novara and click Done on the warning.</li>
+                <li>Open System Settings, then Privacy &amp; Security. Scroll down to the message saying "Novara" was blocked, and click Open Anyway.</li>
+                <li>Enter your password, then click Open. You only need to do this once.</li>
+              </ol>
+            </details>
+          </div>
+          <div class="platform" data-os="linux">
+            <h3>Linux</h3>
+            <p class="req">64-bit Intel or AMD · <span class="size">.tar.gz</span></p>
+            <p>Unpack it and open Novara.AppImage. If it doesn't open, allow it to run as a program in its properties. Ubuntu 24.04 and later also need the libfuse2t64 package.</p>
+            <a class="btn btn-ghost get" href="https://github.com/TariqMK/Novara/releases/latest">Download for Linux</a>
+          </div>
+        </div>
+        <p class="fine">Novara keeps its log in a Novara-data folder beside the app. To remove it, delete both. Want to build it yourself? See the <a href="https://github.com/TariqMK/Novara#for-developers">developer notes</a>.</p>
+      </section>
+
+      <section class="feedback wrap">
+        <p>Found a bug or have an idea? Tell us on GitHub.</p>
+        <div class="feedback-links">
+          <a href="https://github.com/TariqMK/Novara/issues/new?template=bug.yml">Report a problem</a>
+          <a href="https://github.com/TariqMK/Novara/issues/new?template=idea.yml">Suggest an idea</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer-inner">
+        <div class="brand">
+          <img src="icon.svg" alt="" width="24" height="24" />
+          <span>Novara</span>
+        </div>
+        <p>Free and open source under GPL v3. Your diagrams never leave your computer.</p>
+        <nav aria-label="Project links">
+          <a href="https://github.com/TariqMK/Novara">GitHub</a>
+          <a href="https://github.com/TariqMK/Novara/releases">Releases</a>
+          <a href="https://github.com/TariqMK/Novara/issues">Issues</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script src="app.js"></script>
+  </body>
+</html>

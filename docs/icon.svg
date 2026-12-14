@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Novara icon master: two diagram nodes joined by an arched connector that forms a lowercase n. Used for 48 px and up. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#232A3B"/>
+  <path d="M340 600 V446 Q340 276 512 276 Q684 276 684 446 V600" fill="none" stroke="#9AA0AD" stroke-width="44" stroke-linecap="round"/>
+  <rect x="236" y="592" width="208" height="168" rx="56" fill="#F7F5F0"/>
+  <rect x="580" y="592" width="208" height="168" rx="56" fill="#E8603C"/>
+</svg>

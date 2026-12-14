@@ -6,6 +6,7 @@ Writes:
   assets/banner.png                                  README banner, 1280 x 320 px at 2x
   assets/social-card.png                             GitHub social preview, 1280 x 640 px
   assets/brand-board.png                             brand board, 1600 x 1250 px at 2x (layout in brand_board.py)
+  docs/icon.svg, apple-touch-icon.png, social-card.png   copies for the GitHub Pages site
 
 Name, tagline and colours come from assets/brand.json, which copies the tokens in src/styles.css.
 Regenerate after changing either. Sizes of 32 px and under use novara-small.svg, so the icon stays clear in a taskbar.
@@ -233,6 +234,17 @@ def check_safe_area(image: QImage) -> bool:
     return ok
 
 
+def touch_icon() -> QImage:
+    """180 x 180 px on the light background: iOS shows transparent corners as black."""
+    image = QImage(180, 180, QImage.Format.Format_ARGB32)
+    image.fill(QColor(BRAND["themes"]["light"]["bg"]))
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    draw_icon(painter, QRectF(0, 0, 180, 180))
+    painter.end()
+    return image
+
+
 def write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -270,6 +282,11 @@ def main() -> int:
     ok = check_safe_area(card)
     board = brand_board.Board(BRAND, BRAND_FILE.parent).render()
     write(ROOT / "assets" / "brand-board.png", png_bytes(board))
+    # GitHub Pages serves only docs/, so the site gets its own copies.
+    docs = ROOT / "docs"
+    write(docs / "icon.svg", (ICON_DIR / "novara.svg").read_bytes())
+    write(docs / "social-card.png", png_bytes(card))
+    write(docs / "apple-touch-icon.png", png_bytes(touch_icon()))
     for key, theme in BRAND["themes"].items():
         for token in ("text", "text_secondary"):
             ratio = brand_board.contrast(QColor(theme[token]), QColor(theme["bg"]))

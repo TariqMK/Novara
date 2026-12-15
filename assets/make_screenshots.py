@@ -95,7 +95,7 @@ VIEWS = {
     "flowchart": "",
     "editing": """
       (() => {
-        const shape = document.querySelector('.nodes [data-id="refund"]');
+        const shape = document.querySelector('.items [data-id="refund"]');
         const r = shape.getBoundingClientRect();
         const at = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true };
         shape.dispatchEvent(new PointerEvent('pointerdown', at));

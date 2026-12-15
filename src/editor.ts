@@ -5,11 +5,19 @@ import {
   anchor,
   boundsOf,
   center,
+  CURVE_STEPS,
   DIR,
+  dist,
   heightForLines,
   intersects,
+  isHorizontal,
+  lineLength,
+  moveRun,
+  nearestOnLine,
   nearestSide,
+  pointAlong,
   resizeBox,
+  simplify,
   snapBox,
   textWidth,
   f,
@@ -42,8 +50,9 @@ import {
   type ShapeKind,
   type Side,
 } from "./model";
+import { applyOrder, ORDER_MOVES, paintOrder, reordered, type OrderMove } from "./order";
 import { DARK, LIGHT, type Theme } from "./palette";
-import { defs, edgeGeom, edgeMarkup, nodeMarkup } from "./render";
+import { defs, diagramBounds, edgeGeom, itemsMarkup, itemsOverlap, labelBox } from "./render";
 import { FONT_SIZE, LABEL_SIZE, LINE_HEIGHT, wrapText } from "./text";
 
 export type Tool = "select" | ShapeKind;
@@ -55,13 +64,21 @@ const NEW_NODE_GAP = 72;
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 const isMac = navigator.platform.toUpperCase().includes("MAC");
-type CtxMenu = "fill" | "line";
+type CtxMenu = "fill" | "line" | "order";
+
+/** What a drag on a connector moves: a straight run or corner of an elbow, or a bend of a straight or curved line. */
+interface Grip {
+  kind: "run" | "corner" | "bend";
+  index: number;
+}
 
 type Drag =
-  | { type: "move"; start: Pt; orig: Map<string, Pt>; recorded: boolean; moved: boolean }
+  | { type: "move"; start: Pt; orig: Map<string, Pt>; bends: Map<string, Pt[]>; recorded: boolean; moved: boolean }
   | { type: "pan"; start: Pt; origX: number; origY: number }
   | { type: "marquee"; start: Pt; cur: Pt; base: Set<string> }
   | { type: "connect"; from: string; side: Side; startScreen: Pt; cur: Pt; target: string | null }
+  | { type: "bend"; id: string; grip: Grip; base: Pt[]; start: Pt; recorded: boolean }
+  | { type: "label"; id: string; start: Pt; orig: Pt; recorded: boolean }
   | { type: "resize"; id: string; corner: Corner; orig: Box; start: Pt; recorded: boolean };
 
 interface Editing {
@@ -84,8 +101,7 @@ export class Editor {
   private svg: SVGSVGElement;
   private world: SVGGElement;
   private defsHost: SVGGElement;
-  private edgeLayer: SVGGElement;
-  private nodeLayer: SVGGElement;
+  private itemLayer: SVGGElement;
   private overlay: SVGGElement;
   private ctxBar: HTMLDivElement;
   private emptyHint: HTMLDivElement;
@@ -113,15 +129,14 @@ export class Editor {
     host.innerHTML = `
       <svg class="canvas" xmlns="http://www.w3.org/2000/svg">
         <g class="defs-host"></g>
-        <g class="world"><g class="edges"></g><g class="nodes"></g><g class="overlay"></g></g>
+        <g class="world"><g class="items"></g><g class="overlay"></g></g>
       </svg>
       <div class="ctx-bar" hidden></div>
       <div class="empty-hint" hidden><strong>Start your diagram</strong><span>Double-click anywhere to add a shape, or pick one from the toolbar.</span></div>`;
     this.svg = host.querySelector("svg")!;
     this.defsHost = host.querySelector(".defs-host")!;
     this.world = host.querySelector(".world")!;
-    this.edgeLayer = host.querySelector(".edges")!;
-    this.nodeLayer = host.querySelector(".nodes")!;
+    this.itemLayer = host.querySelector(".items")!;
     this.overlay = host.querySelector(".overlay")!;
     this.ctxBar = host.querySelector(".ctx-bar")!;
     this.emptyHint = host.querySelector(".empty-hint")!;
@@ -267,7 +282,7 @@ export class Editor {
   /** Zooms and centres so the whole diagram is in view, at most 100%. */
   fit(): void {
     const r = this.svg.getBoundingClientRect();
-    const b = boundsOf(this.doc.nodes);
+    const b = diagramBounds(this.doc);
     if (!b || !r.width) {
       this.view = { x: r.width / 2, y: r.height / 2, z: 1 };
     } else {
@@ -336,6 +351,13 @@ export class Editor {
       return;
     }
 
+    const grip = t.closest("[data-bend]");
+    const bent = grip && this.edge(grip.getAttribute("data-edge")!);
+    if (grip && bent) {
+      this.startBend(bent, p, { kind: grip.getAttribute("data-bend") as Grip["kind"], index: Number(grip.getAttribute("data-index")) });
+      return;
+    }
+
     const hit = t.closest("[data-id]");
     const id = hit?.getAttribute("data-id") ?? null;
     if (id) {
@@ -351,7 +373,14 @@ export class Editor {
       if (this.node(id) && this.sel.has(id)) {
         const orig = new Map<string, Pt>();
         for (const n of this.doc.nodes) if (this.sel.has(n.id)) orig.set(n.id, { x: n.x, y: n.y });
-        this.drag = { type: "move", start: p, orig, recorded: false, moved: false };
+        this.drag = { type: "move", start: p, orig, bends: this.bendsBetween(orig), recorded: false, moved: false };
+      }
+      // Dragging a connector bends it where it was grabbed; dragging its label slides the label along it.
+      const ed = this.edge(id);
+      if (ed && this.sel.has(id) && this.sel.size === 1) {
+        const g = edgeGeom(ed, this.byId());
+        if (g && t.closest(".edge-label")) this.drag = { type: "label", id, start: p, orig: g.mid, recorded: false };
+        else this.startBend(ed, p);
       }
       this.render();
       this.onChange();
@@ -401,6 +430,21 @@ export class Editor {
           n.x = d.orig.get(n.id)!.x + dx;
           n.y = d.orig.get(n.id)!.y + dy;
         }
+        for (const [id, pts] of d.bends) this.edge(id)!.points = shift(pts, dx, dy);
+        break;
+      }
+      case "bend":
+      case "label": {
+        const ed = this.edge(d.id);
+        if (!ed) break;
+        if (!d.recorded) {
+          // A click with a little movement still only selects the connector.
+          if (dist(d.start, p) * this.view.z < 4) return;
+          this.history.record(this.doc);
+          d.recorded = true;
+        }
+        if (d.type === "bend") this.moveBend(ed, d.grip, d.base, p.x - d.start.x, p.y - d.start.y, !e.altKey);
+        else this.moveLabel(ed, { x: d.orig.x + p.x - d.start.x, y: d.orig.y + p.y - d.start.y }, !e.altKey);
         break;
       }
       case "marquee": {
@@ -447,8 +491,9 @@ export class Editor {
     if (this.svg.hasPointerCapture(e.pointerId)) this.svg.releasePointerCapture(e.pointerId);
     if (!d) return;
 
-    if (d.type === "move" || d.type === "resize") {
+    if (d.type === "move" || d.type === "resize" || d.type === "bend" || d.type === "label") {
       if (d.recorded) {
+        if (d.type === "bend") this.settleBends(d.id);
         this.history.dropLast(this.doc);
         this.changed();
         return;
@@ -485,6 +530,13 @@ export class Editor {
     // The canvas is redrawn between the two clicks, so look up what is under the pointer now.
     const t = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
     if (t.closest("[data-handle],[data-resize]")) return;
+    const grip = t.closest("[data-bend]");
+    if (grip) {
+      const edgeId = grip.getAttribute("data-edge")!;
+      if (grip.hasAttribute("data-placed")) this.removeBend(edgeId, Number(grip.getAttribute("data-index")));
+      else this.startEditing(edgeId);
+      return;
+    }
     const id = t.closest("[data-id]")?.getAttribute("data-id");
     if (id) {
       this.startEditing(id);
@@ -533,6 +585,8 @@ export class Editor {
     if (mod && k === "a") return void (e.preventDefault(), this.selectAll());
     if (mod && k === "d") return void (e.preventDefault(), this.duplicate());
     if (mod && k === "g") return void (e.preventDefault(), e.shiftKey ? this.ungroupSelection() : this.groupSelection());
+    if (mod && (k === "]" || k === "}")) return void (e.preventDefault(), this.reorder(e.shiftKey ? "front" : "forward"));
+    if (mod && (k === "[" || k === "{")) return void (e.preventDefault(), this.reorder(e.shiftKey ? "back" : "backward"));
     // Copy, Cut and Paste arrive as the system's clipboard events (see clipboardEvent).
     if (mod && (k === "c" || k === "x" || k === "v")) return;
     if (mod && (k === "=" || k === "+")) return void (e.preventDefault(), this.zoomAt(1.2));
@@ -582,6 +636,7 @@ export class Editor {
     const kind = src.kind === "text" ? "rect" : src.kind;
     const n: DiagramNode = { ...src, id: newId("n"), kind, text: "" };
     delete n.group;
+    delete n.z;
     const dir = DIR[side];
     n.x = src.x + dir.x * (src.w + NEW_NODE_GAP);
     n.y = src.y + dir.y * (src.h + NEW_NODE_GAP);
@@ -609,6 +664,7 @@ export class Editor {
     const kind = src.kind === "text" ? "rect" : src.kind;
     const n: DiagramNode = { ...src, id: newId("n"), kind, text: "", x: Math.round(p.x - src.w / 2), y: Math.round(p.y - src.h / 2) };
     delete n.group;
+    delete n.z;
     this.change(() => {
       this.doc.nodes.push(n);
       this.doc.edges.push(makeEdge(src.id, n.id));
@@ -647,7 +703,104 @@ export class Editor {
   private nudge(dx: number, dy: number): void {
     const nodes = this.doc.nodes.filter((n) => this.sel.has(n.id));
     if (!nodes.length) return;
-    this.change(() => nodes.forEach((n) => ((n.x += dx), (n.y += dy))));
+    const bends = this.bendsBetween(new Set(nodes.map((n) => n.id)));
+    this.change(() => {
+      nodes.forEach((n) => ((n.x += dx), (n.y += dy)));
+      for (const [id, pts] of bends) this.edge(id)!.points = shift(pts, dx, dy);
+    });
+  }
+
+  // ---------- Connector bends and labels ----------
+
+  /** The user's bends of the connectors whose shapes are both in a set, so they can move with them. */
+  private bendsBetween(ids: { has(id: string): boolean }): Map<string, Pt[]> {
+    return new Map(this.doc.edges.flatMap((e) => (e.points && ids.has(e.from.node) && ids.has(e.to.node) ? [[e.id, e.points] as const] : [])));
+  }
+
+  /** Starts a drag that bends a connector, at one of its handles or wherever the line was grabbed. */
+  private startBend(e: DiagramEdge, p: Pt, grip?: Grip): void {
+    const g = edgeGeom(e, this.byId());
+    if (!g) return;
+    let base = g.route;
+    // A bar on a straight or curved line adds a bend where it was grabbed, the same as the line itself.
+    if (!grip || (grip.kind === "run" && e.style !== "elbow")) {
+      const at = nearestOnLine(g.line, p);
+      if (e.style === "elbow") grip = { kind: "run", index: at.run };
+      else {
+        // Grab a bend that is already there, or add one at this point of the line.
+        const near = g.route.findIndex((q, i) => i > 0 && i < g.route.length - 1 && dist(q, p) * this.view.z < 12);
+        const span = e.style === "curve" ? Math.floor(at.run / CURVE_STEPS) : at.run;
+        grip = { kind: "bend", index: near > 0 ? near : span + 1 };
+        if (near < 0) base = [...g.route.slice(0, span + 1), at.point, ...g.route.slice(span + 1)];
+      }
+    }
+    this.drag = { type: "bend", id: e.id, grip, base, start: p, recorded: false };
+  }
+
+  /** Moves what was grabbed by (dx, dy) from where it was in `base`, the route when the drag started. */
+  private moveBend(e: DiagramEdge, grip: Grip, base: Pt[], dx: number, dy: number, snap: boolean): void {
+    const i = grip.index;
+    const reach = snap ? 6 / this.view.z : 0;
+    const near = (v: number, others: number[]) => Math.round(others.find((o) => Math.abs(o - v) <= reach) ?? v);
+    let route: Pt[];
+    if (grip.kind === "bend") {
+      // Line up with the points on either side.
+      const beside = [base[i - 1], base[i + 1]];
+      const to = { x: near(base[i].x + dx, beside.map((q) => q.x)), y: near(base[i].y + dy, beside.map((q) => q.y)) };
+      route = base.map((q, j) => (j === i ? to : q));
+    } else {
+      const move = (r: Pt[], run: number, horizontal: boolean): Pt[] => {
+        const axis = horizontal ? "y" : "x";
+        return moveRun(r, run, horizontal, near(base[i][axis] + (horizontal ? dy : dx), base.map((q) => q[axis])));
+      };
+      const horizontal = isHorizontal(base[i], base[i + 1]);
+      route = move(base, i, horizontal);
+      // A corner belongs to two runs. The later one moves first, so the index of the other stays right.
+      if (grip.kind === "corner") route = move(route, i - 1, !horizontal);
+      route = simplify(route);
+    }
+    setPoints(e, route.slice(1, -1));
+  }
+
+  /** After a drag, keeps the bends as they are drawn and drops any that leave the line straight. */
+  private settleBends(id: string): void {
+    const e = this.edge(id);
+    const g = e && edgeGeom(e, this.byId());
+    if (!e?.points || !g) return;
+    let route = g.route;
+    if (e.style === "straight") {
+      route = route.filter((p, i) => i === 0 || i === route.length - 1 || nearestOnLine([route[i - 1], route[i + 1]], p).distance * this.view.z > 4);
+    }
+    setPoints(e, route.slice(1, -1).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })));
+  }
+
+  private removeBend(id: string, index: number): void {
+    const e = this.edge(id);
+    if (e?.points) this.change(() => setPoints(e, e.points!.filter((_, i) => i !== index - 1)));
+  }
+
+  /** Puts the selected connectors back on their automatic route. */
+  resetBends(): void {
+    this.change(() => this.doc.edges.forEach((e) => this.sel.has(e.id) && delete e.points));
+  }
+
+  /** Slides a label to the point of its connector nearest to p. It snaps to the middle. */
+  private moveLabel(e: DiagramEdge, p: Pt, snap: boolean): void {
+    const g = edgeGeom(e, this.byId());
+    if (!g) return;
+    const t = clamp(nearestOnLine(g.line, p).t, 0.05, 0.95);
+    if (snap && Math.abs(t - 0.5) * lineLength(g.line) * this.view.z < 8) delete e.labelAt;
+    else e.labelAt = Math.round(t * 1000) / 1000;
+  }
+
+  // ---------- Stacking order ----------
+
+  /** Moves the selected shapes and connectors in front of or behind the others. */
+  reorder(move: OrderMove): void {
+    if (!this.sel.size) return;
+    const byId = this.byId();
+    const items = reordered(paintOrder(this.doc), this.sel, move, (a, b) => itemsOverlap(a, b, byId));
+    if (items) this.change(() => applyOrder(this.doc, items));
   }
 
   private selectedPart(): Diagram {
@@ -738,10 +891,14 @@ export class Editor {
       id: newId("e"),
       from: { ...e.from, node: map.get(e.from.node)! },
       to: { ...e.to, node: map.get(e.to.node)! },
+      ...(e.points ? { points: shift(e.points, offset, offset) } : {}),
     }));
     this.change(() => {
+      // Copies go on top. If their own order was changed, they keep it among themselves.
+      const order = [...nodes, ...edges].some((i) => i.z !== undefined) ? [...paintOrder(this.doc), ...paintOrder({ nodes, edges })] : null;
       this.doc.nodes.push(...nodes);
       this.doc.edges.push(...edges);
+      if (order) applyOrder(this.doc, order);
     });
     this.sel = new Set(nodes.map((n) => n.id));
     this.render();
@@ -813,7 +970,14 @@ export class Editor {
   }
 
   setEdgeStyle(s: EdgeStyle): void {
-    this.change(() => this.doc.edges.forEach((e) => this.sel.has(e.id) && (e.style = s)));
+    this.change(() =>
+      this.doc.edges.forEach((e) => {
+        if (!this.sel.has(e.id)) return;
+        // Elbow corners only make sense on an elbow; straight and curved lines share their bends.
+        if ((e.style === "elbow") !== (s === "elbow")) delete e.points;
+        e.style = s;
+      }),
+    );
   }
 
   setArrow(a: ArrowMode): void {
@@ -824,7 +988,10 @@ export class Editor {
   reverseEdges(): void {
     this.change(() =>
       this.doc.edges.forEach((e) => {
-        if (this.sel.has(e.id)) [e.from, e.to] = [e.to, e.from];
+        if (!this.sel.has(e.id)) return;
+        [e.from, e.to] = [e.to, e.from];
+        e.points?.reverse();
+        if (e.labelAt !== undefined) e.labelAt = Math.round((1 - e.labelAt) * 1000) / 1000;
       }),
     );
   }
@@ -954,8 +1121,7 @@ export class Editor {
     const byId = this.byId();
     const editingId = this.editing?.id ?? null;
     const opts = { editingId, selected: this.sel, accent: ACCENT };
-    this.edgeLayer.innerHTML = this.doc.edges.map((e) => edgeMarkup(e, byId, theme, opts)).join("");
-    this.nodeLayer.innerHTML = this.doc.nodes.map((n) => nodeMarkup(n, theme, opts)).join("");
+    this.itemLayer.innerHTML = itemsMarkup(this.doc, theme, opts);
     this.overlay.innerHTML = this.overlayMarkup(byId);
     this.emptyHint.hidden = this.doc.nodes.length > 0;
     this.placeEditor();
@@ -1017,6 +1183,9 @@ export class Editor {
       }
     }
 
+    const line = this.sel.size === 1 ? this.edge([...this.sel][0]) : undefined;
+    if (line && !this.editing && (!this.drag || this.drag.type === "bend")) out += this.bendHandles(line, byId);
+
     // + handles on the hovered shape, for adding a connected shape or dragging out a connector.
     const handleNode = !this.drag && !this.editing && this.hover ? byId.get(this.hover) : undefined;
     if (handleNode) {
@@ -1064,6 +1233,46 @@ export class Editor {
     return out;
   }
 
+  /**
+   * Handles for bending the selected connector: filled dots on the bends, and a small bar on each
+   * run or span that can be dragged to move it or add a bend.
+   */
+  private bendHandles(e: DiagramEdge, byId: Map<string, DiagramNode>): string {
+    const g = edgeGeom(e, byId);
+    if (!g) return "";
+    const z = this.view.z;
+    const label = labelBox(e, g);
+    const clear = (p: Pt) => !label || !inside(grow(label, 8 / z), p);
+    const elbow = e.style === "elbow";
+    const attrs = (kind: Grip["kind"], i: number) => `data-bend="${kind}" data-edge="${e.id}" data-index="${i}"`;
+    let out = "";
+
+    for (let i = 0; i < g.route.length - 1; i++) {
+      const run = elbow ? g.route.slice(i, i + 2) : e.style === "curve" ? g.line.slice(i * CURVE_STEPS, (i + 1) * CURVE_STEPS + 1) : g.line.slice(i, i + 2);
+      // Runs that touch a shape need more room, so their bar stays clear of the arrowhead.
+      const touches = i === 0 || i === g.route.length - 2;
+      if (lineLength(run) * z < (touches ? 56 : 40)) continue;
+      // A bar under the label could not be grabbed, so it moves along.
+      const t = [0.5, 0.25, 0.75].find((v) => clear(pointAlong(run, v)));
+      if (t === undefined) continue;
+      const p = pointAlong(run, t);
+      const flat = isHorizontal(run[0], run[1]);
+      const w = (elbow ? (flat ? 14 : 5) : 8) / z;
+      const h = (elbow ? (flat ? 5 : 14) : 8) / z;
+      const cls = elbow ? (flat ? "run-h" : "run-v") : "run-any";
+      out +=
+        `<g class="bend ${cls}" ${attrs("run", i)}><circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(10 / z)}" fill="transparent"/>` +
+        `<rect x="${f(p.x - w / 2)}" y="${f(p.y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="${f(Math.min(w, h) / 2)}" fill="#fff" stroke="${ACCENT}" stroke-width="${f(1.5 / z)}"/></g>`;
+    }
+    for (let i = 1; i < g.route.length - 1; i++) {
+      const p = g.route[i];
+      out +=
+        `<g class="bend" ${attrs(elbow ? "corner" : "bend", i)}${elbow ? "" : " data-placed"}><circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(10 / z)}" fill="transparent"/>` +
+        `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(4.5 / z)}" fill="${ACCENT}" stroke="#fff" stroke-width="${f(1.5 / z)}"/></g>`;
+    }
+    return out;
+  }
+
   // ---------- Context toolbar ----------
 
   private drawContextBar(): void {
@@ -1075,7 +1284,7 @@ export class Editor {
       return;
     }
     const group = this.canGroup ? "g" : this.canUngroup ? "u" : "";
-    const key = `${this.theme.name}|${this.ctxMenu}|${group}|${nodes.map((n) => n.color + n.kind + n.fill + n.line).join()}|${edges.map((e) => e.style + e.arrow + e.line).join()}`;
+    const key = `${this.theme.name}|${this.ctxMenu}|${group}|${nodes.map((n) => n.color + n.kind + n.fill + n.line).join()}|${edges.map((e) => e.style + e.arrow + e.line + !!e.points + !!e.label).join()}`;
     if (key !== this.ctxKey) {
       this.ctxKey = key;
       bar.innerHTML = nodes.length ? nodeBar(nodes, edges, this.theme, this.ctxMenu, group) : edgeBar(edges, this.ctxMenu);
@@ -1086,7 +1295,7 @@ export class Editor {
     const boxes: Box[] = nodes.slice();
     for (const e of edges) {
       const g = edgeGeom(e, byId);
-      if (g) boxes.push(rectFrom(g.start, g.end));
+      if (g) boxes.push(boundsOf(g.line.map((p) => ({ ...p, w: 0, h: 0 })))!);
     }
     const b = boundsOf(boxes)!;
     const top = this.toScreen({ x: b.x + b.w / 2, y: b.y });
@@ -1133,6 +1342,15 @@ export class Editor {
         break;
       case "line":
         this.setLine(v as LineStyle);
+        break;
+      case "order":
+        this.reorder(v as OrderMove);
+        break;
+      case "label":
+        this.startEditing([...this.sel][0]);
+        break;
+      case "reset-bends":
+        this.resetBends();
         break;
       case "group":
         this.groupSelection();
@@ -1210,13 +1428,14 @@ function dropDown<T extends string>(
   names: Record<T, string>,
   current: T | null,
   open: boolean,
+  face = svgIcon(icons[current ?? values[0]]),
 ): string {
   const items = values
     .map((v) => `<button class="icon${v === current ? " on" : ""}" data-act="${menu}" data-val="${v}" title="${names[v]}" aria-label="${names[v]}">${svgIcon(icons[v])}</button>`)
     .join("");
   return (
     `<div class="drop"><button class="icon drop-btn${open ? " open" : ""}" data-act="menu" data-val="${menu}" title="${title}" aria-label="${title}" aria-expanded="${open}">` +
-    `${svgIcon(icons[current ?? values[0]])}${CHEVRON}</button>` +
+    `${face}${CHEVRON}</button>` +
     (open ? `<div class="drop-menu" role="menu">${items}</div>` : "") +
     `</div>`
   );
@@ -1227,6 +1446,25 @@ function shared<T, V>(items: T[], get: (t: T) => V): V | null {
   const v = get(items[0]);
   return items.every((i) => get(i) === v) ? v : null;
 }
+
+// The selected item is the filled sheet; front and back show it at the end of the stack.
+const ORDER_ICONS: Record<OrderMove, string> = {
+  front: `<path d="M8 4 H4 V8 M16 20 H20 V16"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor"/>`,
+  forward: `<path d="M12 16 V5 M7.5 9.5 L12 5 L16.5 9.5 M5 20 H19"/>`,
+  backward: `<path d="M12 8 V19 M7.5 14.5 L12 19 L16.5 14.5 M5 4 H19"/>`,
+  back: `<rect x="3.5" y="3.5" width="8" height="8" rx="1.5"/><rect x="12.5" y="12.5" width="8" height="8" rx="1.5"/><path d="M15 9 V7.5 A1.5 1.5 0 0 0 14.5 7 M9 15 V16 A1 1 0 0 0 9.5 17"/>`,
+};
+const ORDER_KEYS: Record<OrderMove, string> = isMac
+  ? { front: "⇧⌘]", forward: "⌘]", backward: "⌘[", back: "⇧⌘[" }
+  : { front: "Ctrl+Shift+]", forward: "Ctrl+]", backward: "Ctrl+[", back: "Ctrl+Shift+[" };
+const ORDER_NAMES: Record<OrderMove, string> = {
+  front: `Bring to front (${ORDER_KEYS.front})`,
+  forward: `Bring forward (${ORDER_KEYS.forward})`,
+  backward: `Send backward (${ORDER_KEYS.backward})`,
+  back: `Send to back (${ORDER_KEYS.back})`,
+};
+const LAYERS_ICON = svgIcon(`<path d="M12 4 L20 8.5 L12 13 L4 8.5 Z M4 12.5 L12 17 L20 12.5 M4 16 L12 20.5 L20 16"/>`);
+const orderMenu = (menu: CtxMenu | null) => dropDown("order", "Order", ORDER_MOVES, ORDER_ICONS, ORDER_NAMES, null, menu === "order", LAYERS_ICON);
 
 const GROUP_ICON = svgIcon(`<rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-dasharray="2.5 2.5" stroke-width="1.3"/><rect x="7" y="7" width="5.5" height="5.5" rx="1.2"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.2"/>`);
 const UNGROUP_ICON = svgIcon(`<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/><path d="M14 6.5 H18 M6.5 14 V18" stroke-width="1.3"/>`);
@@ -1259,7 +1497,7 @@ function nodeBar(nodes: DiagramNode[], edges: DiagramEdge[], theme: Theme, menu:
       : group === "u"
         ? `<button class="icon" data-act="ungroup" title="Ungroup (${isMac ? "⇧⌘G" : "Ctrl+Shift+G"})" aria-label="Ungroup">${UNGROUP_ICON}</button>`
         : "";
-  return `<div class="group">${colors}</div><span class="sep"></span><div class="group">${kinds}</div>${styles}<span class="sep"></span>${grouping}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
+  return `<div class="group">${colors}</div><span class="sep"></span><div class="group">${kinds}</div>${styles}<span class="sep"></span>${orderMenu(menu)}${grouping}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
 }
 
 function edgeBar(edges: DiagramEdge[], menu: CtxMenu | null): string {
@@ -1280,7 +1518,14 @@ function edgeBar(edges: DiagramEdge[], menu: CtxMenu | null): string {
   const arrows = (Object.keys(arrowIcon) as ArrowMode[]).map((a) => btn("arrow", a, arrowIcon[a], edges.every((e) => e.arrow === a))).join("");
   const reverse = `<button class="icon" data-act="reverse" title="Reverse direction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9 H18 M14 5 L18 9 L14 13 M19 15 H6 M10 11 L6 15 L10 19"/></svg></button>`;
   const line = dropDown("line", "Line style", LINE_STYLES, LINE_ICONS, LINE_NAMES, shared(edges, (e) => e.line), menu === "line");
-  return `<div class="group">${styles}${line}</div><span class="sep"></span><div class="group">${arrows}${reverse}</div><span class="sep"></span><button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
+  const text =
+    edges.length === 1
+      ? `<button class="icon" data-act="label" title="${edges[0].label ? "Edit text" : "Add text"}" aria-label="${edges[0].label ? "Edit text" : "Add text"}">${shapeIcon("text")}</button><span class="sep"></span>`
+      : "";
+  const reset = edges.some((e) => e.points)
+    ? `<button class="icon" data-act="reset-bends" title="Reset bends" aria-label="Reset bends">${svgIcon(`<path d="M5 12 A7 7 0 1 0 7.5 6.6 M7.5 3 V7 H11.5"/>`)}</button>`
+    : "";
+  return `${text}<div class="group">${styles}${line}${reset}</div><span class="sep"></span><div class="group">${arrows}${reverse}</div><span class="sep"></span>${orderMenu(menu)}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
 }
 
 // ---------- Helpers ----------
@@ -1289,6 +1534,16 @@ const CLIPBOARD_FORMAT = "novara-clipboard";
 
 function sameShapes(a: Diagram, b: Diagram): boolean {
   return a.nodes.length === b.nodes.length && a.nodes.every((n, i) => n.id === b.nodes[i].id);
+}
+
+function shift(pts: Pt[], dx: number, dy: number): Pt[] {
+  return pts.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
+/** Sets a connector's bends. Without any, it goes back to its automatic route. */
+function setPoints(e: DiagramEdge, points: Pt[]): void {
+  if (points.length) e.points = points;
+  else delete e.points;
 }
 
 function clamp(v: number, lo: number, hi: number): number {

@@ -426,6 +426,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
             &sep()?,
             &item("group", "Group", Some("CmdOrCtrl+G"))?,
             &item("ungroup", "Ungroup", Some("CmdOrCtrl+Shift+G"))?,
+            &sep()?,
+            &item("front", "Bring to Front", Some("CmdOrCtrl+Shift+]"))?,
+            &item("forward", "Bring Forward", Some("CmdOrCtrl+]"))?,
+            &item("backward", "Send Backward", Some("CmdOrCtrl+["))?,
+            &item("back", "Send to Back", Some("CmdOrCtrl+Shift+["))?,
         ],
     )?;
     let view = Submenu::with_items(

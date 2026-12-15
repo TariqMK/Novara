@@ -39,6 +39,13 @@ export interface DiagramNode {
   line: LineStyle;
   /** Id shared by the shapes of one group. Absent when the shape is not in a group. */
   group?: string;
+  /** Place in the stacking order, shared with connectors. Absent until the order is changed (see order.ts). */
+  z?: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
 }
 
 export interface EdgeEnd {
@@ -55,6 +62,11 @@ export interface DiagramEdge {
   style: EdgeStyle;
   arrow: ArrowMode;
   line: LineStyle;
+  /** Bends placed by the user, in order from start to end. Absent when the route is automatic. */
+  points?: Point[];
+  /** Where the label sits along the line, from 0 (start) to 1 (end). Absent means halfway. */
+  labelAt?: number;
+  z?: number;
 }
 
 export interface Diagram {
@@ -123,6 +135,7 @@ export function serialize(d: Diagram): string {
       fill: n.fill,
       line: n.line,
       ...(n.group ? { group: n.group } : {}),
+      ...(n.z !== undefined ? { z: n.z } : {}),
     })),
     edges: d.edges.map((e) => ({
       id: e.id,
@@ -132,6 +145,9 @@ export function serialize(d: Diagram): string {
       style: e.style,
       arrow: e.arrow,
       line: e.line,
+      ...(e.points?.length ? { points: e.points.map((p) => ({ x: round(p.x), y: round(p.y) })) } : {}),
+      ...(e.labelAt !== undefined ? { labelAt: e.labelAt } : {}),
+      ...(e.z !== undefined ? { z: e.z } : {}),
     })),
   };
   return JSON.stringify(file, null, 2) + "\n";
@@ -178,6 +194,7 @@ export function parse(text: string): Diagram {
       fill: pick(r.fill, FILL_STYLES, "solid"),
       line: pick(r.line, LINE_STYLES, "solid"),
       ...(typeof r.group === "string" && r.group ? { group: r.group } : {}),
+      ...optionalZ(r.z),
     });
   }
   dropLoneGroups(nodes);
@@ -191,6 +208,9 @@ export function parse(text: string): Diagram {
     // Drop edges that point at missing nodes or at their own start node.
     if (!from || !to || !ids.has(from.node) || !ids.has(to.node) || from.node === to.node) continue;
     edgeIds.add(r.id);
+    const points = (Array.isArray(r.points) ? r.points : []).flatMap((p) =>
+      isObj(p) && Number.isFinite(p.x) && Number.isFinite(p.y) ? [{ x: p.x as number, y: p.y as number }] : [],
+    );
     edges.push({
       id: r.id,
       from,
@@ -199,6 +219,9 @@ export function parse(text: string): Diagram {
       style: pick(r.style, EDGE_STYLES, "elbow"),
       arrow: pick(r.arrow, ARROW_MODES, "end"),
       line: pick(r.line, LINE_STYLES, "solid"),
+      ...(points.length ? { points } : {}),
+      ...(typeof r.labelAt === "number" && r.labelAt >= 0 && r.labelAt <= 1 ? { labelAt: r.labelAt } : {}),
+      ...optionalZ(r.z),
     });
   }
   return { nodes, edges };
@@ -222,6 +245,10 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 function num(v: unknown, fallback: number): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
+function optionalZ(v: unknown): { z?: number } {
+  return typeof v === "number" && Number.isFinite(v) ? { z: v } : {};
 }
 
 function pick<T>(v: unknown, allowed: readonly T[], fallback: T): T {

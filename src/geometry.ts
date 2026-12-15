@@ -149,46 +149,208 @@ export function roundedPath(pts: Pt[], radius = CORNER): string {
 
 export interface EdgeGeometry {
   d: string;
-  /** Point halfway along the connector, for its label. */
+  /** The point on the connector where its label sits. */
   mid: Pt;
   start: Pt;
   end: Pt;
+  /** The start, every bend and the end. */
+  route: Pt[];
+  /** The drawn line as short straight runs, for finding points along it. */
+  line: Pt[];
 }
 
-/** Full geometry of a connector between two nodes in a given style. */
-export function edgeGeometry(a: Box, sa: Side, b: Box, sb: Side, style: EdgeStyle): EdgeGeometry {
-  const p1 = anchor(a, sa);
-  const p2 = anchor(b, sb);
-  if (style === "straight") {
-    return { d: `M${f(p1.x)} ${f(p1.y)} L${f(p2.x)} ${f(p2.y)}`, mid: lerp(p1, p2, 0.5), start: p1, end: p2 };
+/** Straight runs each curved span is split into for `line`. */
+export const CURVE_STEPS = 24;
+
+/**
+ * Full geometry of a connector between two nodes in a given style, through the user's own
+ * bends if there are any, with the label a given fraction of the way along.
+ */
+export function edgeGeometry(a: Box, sa: Side, b: Box, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5): EdgeGeometry {
+  if (style === "elbow") {
+    const route = points.length ? routeBends(a, sa, b, sb, points) : routeElbow(anchor(a, sa), sa, anchor(b, sb), sb);
+    return finish(roundedPath(route), route, route, labelAt);
   }
-  if (style === "curve") {
-    const k = Math.max(40, Math.min(160, dist(p1, p2) * 0.45));
-    const c1 = { x: p1.x + DIR[sa].x * k, y: p1.y + DIR[sa].y * k };
-    const c2 = { x: p2.x + DIR[sb].x * k, y: p2.y + DIR[sb].y * k };
-    const mid = cubicAt(p1, c1, c2, p2, 0.5);
-    return {
-      d: `M${f(p1.x)} ${f(p1.y)} C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p2.x)} ${f(p2.y)}`,
-      mid,
-      start: p1,
-      end: p2,
-    };
+  const route = [anchor(a, sa), ...points, anchor(b, sb)];
+  if (style === "straight") return finish(roundedPath(route), route, route, labelAt);
+
+  const spans = curveSpans(route, DIR[sa], DIR[sb]);
+  const line = [route[0]];
+  let d = `M${f(route[0].x)} ${f(route[0].y)}`;
+  for (const [p0, c1, c2, p3] of spans) {
+    d += ` C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p3.x)} ${f(p3.y)}`;
+    for (let i = 1; i <= CURVE_STEPS; i++) line.push(cubicAt(p0, c1, c2, p3, i / CURVE_STEPS));
   }
-  const pts = routeElbow(p1, sa, p2, sb);
-  return { d: roundedPath(pts), mid: polylineMid(pts), start: p1, end: p2 };
+  return finish(d, route, line, labelAt);
 }
 
-/** The point halfway along a polyline, measured by length. */
-export function polylineMid(pts: Pt[]): Pt {
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);
-  let half = total / 2;
+function finish(d: string, route: Pt[], line: Pt[], labelAt: number): EdgeGeometry {
+  return { d, route, line, mid: pointAlong(line, labelAt), start: route[0], end: route[route.length - 1] };
+}
+
+/** Smooth curve through every point: one cubic per span, leaving and arriving straight out from the shapes. */
+function curveSpans(pts: Pt[], da: Pt, db: Pt): [Pt, Pt, Pt, Pt][] {
+  const last = pts.length - 1;
+  const plain = last === 1;
+  return pts.slice(1).map((p3, i) => {
+    const p0 = pts[i];
+    const len = dist(p0, p3);
+    const endReach = plain ? Math.max(40, Math.min(160, len * 0.45)) : Math.min(160, len * 0.45);
+    // At a bend the curve runs parallel to the line between the points on either side of it.
+    const along = (j: number): Pt => toward({ x: 0, y: 0 }, { x: pts[j + 1].x - pts[j - 1].x, y: pts[j + 1].y - pts[j - 1].y }, len * 0.36);
+    const out = i === 0 ? { x: da.x * endReach, y: da.y * endReach } : along(i);
+    const into = i + 1 === last ? { x: -db.x * endReach, y: -db.y * endReach } : along(i + 1);
+    return [p0, { x: p0.x + out.x, y: p0.y + out.y }, { x: p3.x - into.x, y: p3.y - into.y }, p3];
+  });
+}
+
+/** The side a connector leaves from: the given one, unless its first bend lies behind that side. */
+export function sideTowards(b: Box, side: Side, bend: Pt): Side {
+  const p = anchor(b, side);
+  const ahead = (bend.x - p.x) * DIR[side].x + (bend.y - p.y) * DIR[side].y;
+  return ahead < 0 ? nearestSide(b, bend) : side;
+}
+
+/** Shortest run between a shape and the first bend, so the arrowhead always fits. */
+const MIN_RUN = 14;
+
+/**
+ * Elbow route through the user's own bends. The bends stay where they were put; the runs that touch
+ * the shapes slide with them, and leave from the other side when a bend ends up behind the shape.
+ */
+function routeBends(a: Box, sa: Side, b: Box, sb: Side, points: Pt[]): Pt[] {
+  const pts = points.map((p) => ({ ...p }));
+  const n = pts.length;
+  // The run between the first two bends is at right angles to the run that leaves the shape.
+  const across = (p: Pt, q: Pt) => Math.abs(p.x - q.x) <= Math.abs(p.y - q.y);
+  const aH = n > 1 ? across(pts[0], pts[1]) : DIR[sa].x !== 0;
+  const bH = n > 1 ? across(pts[n - 1], pts[n - 2]) : DIR[sb].x !== 0;
+
+  const attach = (box: Box, horizontal: boolean, bend: Pt, next: Pt | undefined): Pt => {
+    const c = center(box);
+    const axis = horizontal ? "x" : "y";
+    const half = (horizontal ? box.w : box.h) / 2;
+    const dir = bend[axis] >= c[axis] ? 1 : -1;
+    if (next && (bend[axis] - c[axis]) * dir < half + MIN_RUN) bend[axis] = next[axis] = c[axis] + dir * (half + MIN_RUN);
+    const p = anchor(box, horizontal ? (dir > 0 ? "right" : "left") : dir > 0 ? "bottom" : "top");
+    if (horizontal) bend.y = p.y;
+    else bend.x = p.x;
+    return p;
+  };
+  // Twice, because making room at one end can take room from the other.
+  let p1 = pts[0];
+  let p2 = pts[n - 1];
+  for (let i = 0; i < 2; i++) {
+    p1 = attach(a, aH, pts[0], pts[1]);
+    p2 = attach(b, bH, pts[n - 1], pts[n - 2]);
+  }
+
+  // Bends from a hand-edited file may not line up: add a corner wherever two do not.
+  const out: Pt[] = [p1];
+  for (const p of [...pts, p2]) {
+    const prev = out[out.length - 1];
+    if (Math.abs(prev.x - p.x) > 0.01 && Math.abs(prev.y - p.y) > 0.01) out.push({ x: p.x, y: prev.y });
+    out.push(p);
+  }
+  return simplify(out);
+}
+
+/**
+ * Elbow route with one run moved sideways to a new position (its y when horizontal, its x when vertical).
+ * Runs that touch a shape stay attached to it, with a short piece left behind.
+ */
+export function moveRun(route: Pt[], i: number, horizontal: boolean, to: number): Pt[] {
+  const pts = route.map((p) => ({ ...p }));
+  const stub = Math.min(STUB, dist(pts[i], pts[i + 1]) / 3);
+  const start = pts[i];
+  const end = pts[i + 1];
+  if (i + 1 === route.length - 1) {
+    const s = toward(end, start, stub);
+    pts.splice(i + 1, 0, { ...s }, s);
+  }
+  if (i === 0) {
+    const s = toward(start, end, stub);
+    pts.splice(1, 0, s, { ...s });
+    i = 2;
+  }
+  const axis = horizontal ? "y" : "x";
+  pts[i][axis] = pts[i + 1][axis] = to;
+  return pts;
+}
+
+export function isHorizontal(a: Pt, b: Pt): boolean {
+  return Math.abs(a.y - b.y) < Math.abs(a.x - b.x);
+}
+
+/** The point a fraction of the way along a line, measured by length. */
+export function pointAlong(pts: Pt[], t: number): Pt {
+  let left = lineLength(pts) * t;
   for (let i = 1; i < pts.length; i++) {
     const seg = dist(pts[i - 1], pts[i]);
-    if (half <= seg) return lerp(pts[i - 1], pts[i], seg ? half / seg : 0);
-    half -= seg;
+    if (left <= seg) return lerp(pts[i - 1], pts[i], seg ? left / seg : 0);
+    left -= seg;
   }
   return pts[pts.length - 1];
+}
+
+export function lineLength(pts: Pt[]): number {
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);
+  return total;
+}
+
+/** The point on a line nearest to p, the run it is on, and how far along the whole line it is (0 to 1). */
+export function nearestOnLine(pts: Pt[], p: Pt): { point: Pt; run: number; t: number; distance: number } {
+  let best = { point: pts[0], run: 0, t: 0, distance: Infinity };
+  let before = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const seg = dist(a, b);
+    const k = seg ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (seg * seg))) : 0;
+    const point = lerp(a, b, k);
+    const distance = dist(point, p);
+    if (distance < best.distance) best = { point, run: i - 1, t: before + seg * k, distance };
+    before += seg;
+  }
+  return { ...best, t: before ? best.t / before : 0 };
+}
+
+/** True when a line passes through the inside of a box. */
+export function lineCrossesBox(pts: Pt[], b: Box): boolean {
+  return pts.slice(1).some((q, i) => {
+    const p = pts[i];
+    // Clip the run to the box, one axis at a time.
+    let lo = 0;
+    let hi = 1;
+    for (const [from, delta, min, max] of [
+      [p.x, q.x - p.x, b.x + 1, b.x + b.w - 1],
+      [p.y, q.y - p.y, b.y + 1, b.y + b.h - 1],
+    ]) {
+      if (Math.abs(delta) < 1e-9) {
+        if (from < min || from > max) return false;
+        continue;
+      }
+      const t1 = (min - from) / delta;
+      const t2 = (max - from) / delta;
+      lo = Math.max(lo, Math.min(t1, t2));
+      hi = Math.min(hi, Math.max(t1, t2));
+    }
+    return lo < hi;
+  });
+}
+
+/** True when two lines cross or touch. */
+export function linesCross(a: Pt[], b: Pt[]): boolean {
+  const turn = (p: Pt, q: Pt, r: Pt) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  for (let i = 1; i < a.length; i++)
+    for (let j = 1; j < b.length; j++) {
+      const [p, q, r, s] = [a[i - 1], a[i], b[j - 1], b[j]];
+      const apart =
+        Math.max(p.x, q.x) < Math.min(r.x, s.x) || Math.max(r.x, s.x) < Math.min(p.x, q.x) || Math.max(p.y, q.y) < Math.min(r.y, s.y) || Math.max(r.y, s.y) < Math.min(p.y, q.y);
+      if (!apart && turn(p, q, r) * turn(p, q, s) <= 0 && turn(r, s, p) * turn(r, s, q) <= 0) return true;
+    }
+  return false;
 }
 
 /** SVG path data for a node's outline. */

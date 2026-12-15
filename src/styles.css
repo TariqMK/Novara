@@ -218,6 +218,19 @@ button:focus-visible {
   pointer-events: stroke;
 }
 
+.canvas .edge-label,
+.canvas .bend {
+  cursor: move;
+}
+
+.canvas .bend.run-h {
+  cursor: ns-resize;
+}
+
+.canvas .bend.run-v {
+  cursor: ew-resize;
+}
+
 .canvas .handle {
   cursor: crosshair;
 }

@@ -71,6 +71,17 @@ describe("file format", () => {
     expect(parse(serialize(d))).toEqual(d);
   });
 
+  it("keeps bends, label position and stacking order, and ignores bad ones", () => {
+    const d = sample();
+    Object.assign(d.edges[0], { points: [{ x: 10, y: 20.5 }], labelAt: 0.3, z: 1 });
+    d.nodes[0].z = 0;
+    d.nodes[1].z = 2;
+    expect(parse(serialize(d))).toEqual(d);
+    const bad = JSON.parse(serialize(d));
+    Object.assign(bad.edges[0], { points: [{ x: "a" }, null], labelAt: 7, z: "top" });
+    expect(parse(JSON.stringify(bad)).edges[0]).toEqual({ ...sample().edges[0], id: d.edges[0].id, from: d.edges[0].from, to: d.edges[0].to });
+  });
+
   it("opens v1.0 files that have no fill, line or group", () => {
     const d = parse('{"format":"novara","version":1,"nodes":[{"id":"a"},{"id":"b"}],"edges":[{"id":"e","from":{"node":"a"},"to":{"node":"b"}}]}');
     expect(d.nodes[0]).toMatchObject({ fill: "solid", line: "solid" });

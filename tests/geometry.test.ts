@@ -1,6 +1,6 @@
 // Tests for connector routing, side picking and snapping guides.
 import { describe, expect, it } from "vitest";
-import { autoSides, nearestSide, resizeBox, routeElbow, snapBox, type Pt } from "../src/geometry";
+import { autoSides, edgeGeometry, lineCrossesBox, linesCross, moveRun, nearestOnLine, nearestSide, pointAlong, resizeBox, routeElbow, simplify, snapBox, type Pt } from "../src/geometry";
 import { wrapText } from "../src/text";
 
 function isOrthogonal(pts: Pt[]): boolean {
@@ -40,6 +40,67 @@ describe("routeElbow", () => {
     expect(pts[1].x).toBe(0);
     expect(pts[1].y).toBeGreaterThan(0);
     expect(pts[pts.length - 2].x).toBe(150);
+  });
+});
+
+describe("bent connectors", () => {
+  const a = { x: 0, y: 0, w: 100, h: 60 };
+  const b = { x: 300, y: 200, w: 100, h: 60 };
+  const bends = [{ x: 150, y: 30 }, { x: 150, y: 230 }];
+
+  it("keeps an elbow's run where the user put it when a shape moves", () => {
+    const moved = { ...b, y: 320 };
+    const g = edgeGeometry(a, "right", moved, "left", "elbow", bends);
+    expect(g.route).toEqual([{ x: 100, y: 30 }, { x: 150, y: 30 }, { x: 150, y: 350 }, { x: 300, y: 350 }]);
+  });
+
+  it("stays at right angles wherever the shapes are", () => {
+    for (const x of [-400, -60, 0, 90, 300]) for (const y of [-300, 0, 40, 300]) {
+      const g = edgeGeometry(a, "right", { ...b, x, y }, "left", "elbow", bends);
+      expect(isOrthogonal(g.route)).toBe(true);
+    }
+  });
+
+  it("leaves from the other side when the bend is behind the shape", () => {
+    const g = edgeGeometry(a, "right", b, "left", "elbow", [{ x: -80, y: 30 }, { x: -80, y: 230 }]);
+    expect(g.start).toEqual({ x: 0, y: 30 });
+    expect(g.end).toEqual({ x: 300, y: 230 });
+  });
+
+  it("makes right angles from free points in a hand-edited file", () => {
+    expect(isOrthogonal(edgeGeometry(a, "right", b, "left", "elbow", [{ x: 130, y: 70 }, { x: 180, y: 95 }, { x: 210, y: 10 }]).route)).toBe(true);
+  });
+
+  it("bends a level connector by moving its only run, and back again", () => {
+    const route = [{ x: 0, y: 0 }, { x: 200, y: 0 }];
+    const out = moveRun(route, 0, true, 50);
+    expect(simplify(out)).toEqual([{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 24, y: 50 }, { x: 176, y: 50 }, { x: 176, y: 0 }, { x: 200, y: 0 }]);
+    expect(simplify(moveRun(route, 0, true, 0))).toEqual(route);
+  });
+
+  it("runs curved and straight lines through every bend", () => {
+    for (const style of ["curve", "straight"] as const) {
+      const p = { x: 200, y: -80 };
+      expect(nearestOnLine(edgeGeometry(a, "right", b, "left", style, [p]).line, p).distance).toBeLessThan(0.01);
+    }
+  });
+});
+
+describe("points along a line", () => {
+  const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+
+  it("finds a point by how far along it is, and back", () => {
+    expect(pointAlong(line, 0.75)).toEqual({ x: 100, y: 50 });
+    expect(nearestOnLine(line, { x: 130, y: 50 })).toMatchObject({ t: 0.75, run: 1, distance: 30 });
+  });
+
+  it("tells when lines and boxes overlap", () => {
+    expect(lineCrossesBox(line, { x: 40, y: -10, w: 20, h: 20 })).toBe(true);
+    expect(lineCrossesBox(line, { x: 10, y: 20, w: 50, h: 50 })).toBe(false);
+    // A connector that only touches a shape's edge does not cover it.
+    expect(lineCrossesBox([{ x: 0, y: 0 }, { x: 50, y: 0 }], { x: 50, y: -20, w: 40, h: 40 })).toBe(false);
+    expect(linesCross(line, [{ x: 50, y: -20 }, { x: 50, y: 20 }])).toBe(true);
+    expect(linesCross(line, [{ x: 0, y: 20 }, { x: 80, y: 20 }])).toBe(false);
   });
 });
 

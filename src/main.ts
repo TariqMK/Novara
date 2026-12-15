@@ -331,6 +331,12 @@ async function command(id: string): Promise<void> {
     case "ungroup":
       if (!typingInText()) editor.ungroupSelection();
       return;
+    case "front":
+    case "forward":
+    case "backward":
+    case "back":
+      if (!typingInText()) editor.reorder(id);
+      return;
     case "zoom-in":
       return editor.zoomAt(1.2);
     case "zoom-out":

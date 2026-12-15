@@ -111,12 +111,30 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
   const copyGroup = editor.doc.nodes[editor.doc.nodes.length - 1].group;
   r.check("A duplicated group is a new group", !!copyGroup && copyGroup !== g);
   editor.undo();
+
+  // Connector bends, a label along the line, and the stacking order. All are saved with the diagram below.
+  const line = editor.doc.edges[0];
+  line.points = [{ x: 220, y: 90 }, { x: 220, y: 120 }];
+  line.style = "curve";
+  line.label = "Next";
+  line.labelAt = 0.25;
+  const bottom = editor.doc.nodes[0].id;
+  editor.sel = new Set([line.id]);
+  editor.reorder("front");
+  editor.renderNow();
+  const drawn = editor.canvasMarkup;
+  r.check("An arrow can be brought to the front", drawn.indexOf(`data-id="${line.id}"`) > drawn.lastIndexOf('class="node"'));
+  editor.sel = new Set([bottom]);
+  editor.reorder("front");
+  editor.reorder("back");
+  editor.renderNow();
+  r.check("A shape can be sent to the back", editor.canvasMarkup.indexOf('data-id="') === editor.canvasMarkup.indexOf(`data-id="${bottom}"`));
   const before = JSON.stringify(editor.doc);
 
   // 3. Save under a new name, the same way the Save button does, and read it back.
   await writeTextFile(at("saved.json"), serialize(editor.doc));
   const back = parse(await readTextFile(at("saved.json")));
-  r.check("Saved file reads back the same", JSON.stringify(back) === before);
+  r.check("Saved file reads back the same", serialize(back) === serialize(editor.doc) && back.edges.some((e) => e.points?.length === 2 && e.labelAt === 0.25));
 
   // 4. Export an SVG image.
   await writeTextFile(at("export.svg"), exportSvg(editor.doc, LIGHT));

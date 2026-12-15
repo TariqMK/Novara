@@ -19,7 +19,11 @@ Point at a shape and select one of the **+** buttons around it. Novara adds the 
 
 ### Connectors find their own way
 
-Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors, make them dashed or dotted, and add a label such as "Yes" or "No".
+Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors, and make them dashed or dotted.
+
+### Bend and label any connector
+
+Drag a connector to bend it where you want. Elbow connectors keep their right angles, and curved ones flow through every bend. Add text such as "Yes" or "No", and drag it to any place along the line.
 
 ### Neat without effort
 
@@ -29,7 +33,7 @@ Guide lines appear when a shape lines up with another one, and the shape snaps i
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/editing-dark.png">
-  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, 5 shape types, Fill, Border and Delete" width="840">
+  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, 5 shape types, Fill, Border, Order and Delete" width="840">
 </picture>
 
 Use rectangles, pills, decision diamonds, ellipses and plain text, in 8 soft colours. Fill a shape with solid colour, hatching, cross-hatching, lines or dots, or leave it empty. Give its border a solid, dashed or dotted line. Novara follows your system's light or dark mode.
@@ -37,6 +41,10 @@ Use rectangles, pills, decision diamonds, ellipses and plain text, in 8 soft col
 ### Groups
 
 Group shapes to move and restyle them as one. Select any shape in a group to select the whole group.
+
+### Front and back
+
+Shapes and connectors can overlap. Bring an item to the front, send it to the back, or move it one step at a time.
 
 ### Files that stay yours
 
@@ -103,7 +111,7 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 3. Point at the shape and select a **+** button to add the next shape on that side.
 4. To connect two shapes that are already there, drag from a **+** button onto the other shape.
 5. To change a shape, select it and use the bar above it: pick a colour, a different shape, a **Fill**, a **Border** line style or **Delete**.
-6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, a **Line style** (solid, dashed or dotted), the arrow ends, or **Reverse direction**. Double-click a connector to give it a label.
+6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, a **Line style** (solid, dashed or dotted), the arrow ends, or **Reverse direction**.
 
 > [!TIP]
 > Start typing while a shape is selected to replace its text. Double-click a shape to edit the text it has.
@@ -123,6 +131,41 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 - **Keep the proportions:** hold **Shift** while you drag. A circle stays a circle.
 - **Make a perfect circle or square:** drag until the width and height are almost equal. The shape snaps to equal sides, and a dashed diagonal line shows it.
 - **Turn off the square snap:** hold **Alt** (**Option** on a Mac) while you drag.
+
+### Add text to a connector
+
+1. Select the connector.
+2. Select **Add text** in the bar above it, or double-click the connector.
+3. Type the text. Press **Enter** to finish.
+4. To move the text, drag it along the line. It snaps to the middle.
+
+### Bend a connector
+
+1. Select the connector. Handles appear on the line.
+2. Drag the line or a handle:
+   - **Elbow:** drag a straight part to move it sideways. Drag a corner to move it in any direction.
+   - **Straight** and **Curved:** drag any part of the line to add a bend. Drag a dot to move that bend.
+
+- **Remove one bend:** double-click its dot on a straight or curved connector.
+- **Remove all bends:** select **Reset bends** in the bar.
+- **Turn off snapping for a moment:** hold **Alt** (**Option** on a Mac) while you drag.
+
+> [!NOTE]
+> A change from **Elbow** to **Straight** or **Curved**, or back, removes the bends. **Undo** restores them.
+
+### Change what is in front
+
+1. Select one or more shapes or connectors.
+2. Select **Order** in the bar above them, then pick a command.
+
+| Command | Windows and Linux | Mac |
+|---|---|---|
+| **Bring to front** | Ctrl+Shift+] | Shift+Cmd+] |
+| **Bring forward** | Ctrl+] | Cmd+] |
+| **Send backward** | Ctrl+[ | Cmd+[ |
+| **Send to back** | Ctrl+Shift+[ | Shift+Cmd+[ |
+
+**Bring forward** and **Send backward** move past the next item that overlaps the selection. If no item overlaps it, nothing changes.
 
 ### Group shapes
 

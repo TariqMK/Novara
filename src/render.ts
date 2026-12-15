@@ -1,8 +1,9 @@
 // Builds SVG markup for shapes and connectors. The canvas and SVG export both use it,
 // so an exported diagram looks the same as it does on screen.
 
-import { boundsOf, edgeGeometry, resolveSides, shapePath, textWidth, f, type EdgeGeometry } from "./geometry";
+import { boundsOf, edgeGeometry, intersects, lineCrossesBox, linesCross, resolveSides, shapePath, sideTowards, textWidth, f, type Box, type EdgeGeometry } from "./geometry";
 import type { ColorKey, Diagram, DiagramEdge, DiagramNode, FillStyle, LineStyle } from "./model";
+import { paintOrder, type Item } from "./order";
 import type { Theme } from "./palette";
 import { esc, FONT_FAMILY, FONT_SIZE, FONT_WEIGHT, LABEL_SIZE, LINE_HEIGHT, textWidthOf, wrapText } from "./text";
 
@@ -100,8 +101,61 @@ export function edgeGeom(e: DiagramEdge, byId: Map<string, DiagramNode>): EdgeGe
   const a = byId.get(e.from.node);
   const b = byId.get(e.to.node);
   if (!a || !b) return null;
-  const [sa, sb] = resolveSides(a, e.from.side, b, e.to.side);
-  return edgeGeometry(a, sa, b, sb, e.style);
+  let [sa, sb] = resolveSides(a, e.from.side, b, e.to.side);
+  const points = e.points ?? [];
+  if (points.length && e.style !== "elbow") {
+    if (!e.from.side) sa = sideTowards(a, sa, points[0]);
+    if (!e.to.side) sb = sideTowards(b, sb, points[points.length - 1]);
+  }
+  return edgeGeometry(a, sa, b, sb, e.style, points, e.labelAt);
+}
+
+const LABEL_WIDTH = 180;
+const LABEL_LINE = Math.round(LABEL_SIZE * 1.35);
+
+/** The box behind a connector's label, which leaves a gap in the line, or null without a label. */
+export function labelBox(e: DiagramEdge, g: EdgeGeometry): Box | null {
+  if (!e.label) return null;
+  const lines = wrapText(e.label, LABEL_WIDTH, LABEL_SIZE);
+  const w = Math.max(...lines.map((l) => textWidthOf(l, LABEL_SIZE))) + 14;
+  const h = lines.length * LABEL_LINE + 6;
+  return { x: g.mid.x - w / 2, y: g.mid.y - h / 2, w, h };
+}
+
+/** The area a diagram covers, with its connectors and labels. */
+export function diagramBounds(d: Diagram): Box | null {
+  const byId = new Map(d.nodes.map((n) => [n.id, n]));
+  const boxes: Box[] = d.nodes.slice();
+  for (const e of d.edges) {
+    const g = edgeGeom(e, byId);
+    if (!g) continue;
+    boxes.push(...g.line.map((p) => ({ ...p, w: 0, h: 0 })));
+    const label = labelBox(e, g);
+    if (label) boxes.push(label);
+  }
+  return boundsOf(boxes);
+}
+
+/** Draws every shape and connector, from the bottom of the stacking order to the top. */
+export function itemsMarkup(d: Diagram, theme: Theme, opts: RenderOptions = {}): string {
+  const byId = new Map(d.nodes.map((n) => [n.id, n]));
+  return paintOrder(d)
+    .map((i) => (i.node ? nodeMarkup(i.node, theme, opts) : edgeMarkup(i.edge, byId, theme, opts)))
+    .join("");
+}
+
+/** Whether two items cover each other on the canvas, so their order matters. */
+export function itemsOverlap(a: Item, b: Item, byId: Map<string, DiagramNode>): boolean {
+  if (a.node && b.node) return intersects(a.node, b.node);
+  if (a.node) return itemsOverlap(b, a, byId);
+  const g = edgeGeom(a.edge, byId);
+  if (!g) return false;
+  const label = labelBox(a.edge, g);
+  if (b.node) return lineCrossesBox(g.line, b.node) || (!!label && intersects(label, b.node));
+  const h = edgeGeom(b.edge, byId);
+  if (!h) return false;
+  const other = labelBox(b.edge, h);
+  return linesCross(g.line, h.line) || (!!label && lineCrossesBox(h.line, label)) || (!!other && lineCrossesBox(g.line, other));
 }
 
 export function edgeMarkup(e: DiagramEdge, byId: Map<string, DiagramNode>, theme: Theme, opts: RenderOptions = {}): string {
@@ -114,14 +168,11 @@ export function edgeMarkup(e: DiagramEdge, byId: Map<string, DiagramNode>, theme
   const ends =
     (e.arrow !== "none" ? ` marker-end="${marker}"` : "") + (e.arrow === "both" ? ` marker-start="${marker}"` : "");
   let label = "";
-  if (e.label && opts.editingId !== e.id) {
-    const lines = wrapText(e.label, 180, LABEL_SIZE);
-    const lh = Math.round(LABEL_SIZE * 1.35);
-    const w = Math.max(...lines.map((l) => textWidthOf(l, LABEL_SIZE))) + 14;
-    const h = lines.length * lh + 6;
+  const box = opts.editingId === e.id ? null : labelBox(e, g);
+  if (box) {
     label =
-      `<rect x="${f(g.mid.x - w / 2)}" y="${f(g.mid.y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="6" fill="${theme.labelBg}"/>` +
-      textMarkup(e.label, g.mid.x, g.mid.y, 180, theme.edgeText, LABEL_SIZE);
+      `<g class="edge-label"><rect x="${f(box.x)}" y="${f(box.y)}" width="${f(box.w)}" height="${f(box.h)}" rx="6" fill="${theme.labelBg}"/>` +
+      `${textMarkup(e.label, g.mid.x, g.mid.y, LABEL_WIDTH, theme.edgeText, LABEL_SIZE)}</g>`;
   }
   return (
     `<g class="edge" data-id="${esc(e.id)}">` +
@@ -133,19 +184,16 @@ export function edgeMarkup(e: DiagramEdge, byId: Map<string, DiagramNode>, theme
 
 /** A complete standalone SVG file of the diagram, cropped to its content with a margin. */
 export function exportSvg(d: Diagram, theme: Theme): string {
-  const byId = new Map(d.nodes.map((n) => [n.id, n]));
-  const b = boundsOf(d.nodes) ?? { x: 0, y: 0, w: 200, h: 120 };
+  const b = diagramBounds(d) ?? { x: 0, y: 0, w: 200, h: 120 };
   const pad = 40;
   const x = b.x - pad;
   const y = b.y - pad;
   const w = b.w + pad * 2;
   const h = b.h + pad * 2;
-  const edges = d.edges.map((e) => edgeMarkup(e, byId, theme)).join("");
-  const nodes = d.nodes.map((n) => nodeMarkup(n, theme)).join("");
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" width="${f(w)}" height="${f(h)}">` +
     `${defs(theme, undefined, d.nodes)}<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${theme.canvas}"/>` +
-    `<g>${edges}</g><g>${nodes}</g></svg>\n`
+    `<g>${itemsMarkup(d, theme)}</g></svg>\n`
   );
 }

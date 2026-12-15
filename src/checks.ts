@@ -159,4 +159,41 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
     failed = true;
   }
   r.check("Save to a missing folder fails with an error", failed);
+
+  // 7. Bend connectors and slide a label with the pointer, so each system's own web view is checked.
+  editor.load(sample());
+  const arrow = () => editor.doc.edges[1];
+  drag(editor, arrow().id, ".edge-hit", 0, 40);
+  const bends = arrow().points ?? [];
+  r.check("Dragging an elbow connector bends it at right angles", bends.length === 4 && bends[1].y === bends[2].y && bends[1].y > bends[0].y, JSON.stringify(bends));
+  editor.undo();
+  r.check("Undo takes the bend away", !arrow().points);
+  editor.sel = new Set([arrow().id]);
+  editor.setEdgeStyle("curve");
+  drag(editor, arrow().id, ".edge-hit", 10, -50);
+  r.check("Dragging a curved connector adds a bend", arrow().points?.length === 1, JSON.stringify(arrow().points));
+  editor.resetBends();
+  arrow().label = "Yes";
+  drag(editor, arrow().id, ".edge-label", -25, 0);
+  const slid = arrow().labelAt ?? 0.5;
+  r.check("Dragging a label slides it along the line", slid < 0.45 && !arrow().points, String(slid));
+}
+
+/** Drags the middle of a part of a connector by (dx, dy) pixels with pointer events, as the mouse would. */
+function drag(editor: Editor, id: string, part: string, dx: number, dy: number): void {
+  editor.renderNow();
+  const canvas = document.querySelector<SVGSVGElement>("svg.canvas")!;
+  // Made-up pointer events have no real pointer for the canvas to capture.
+  canvas.setPointerCapture = () => {};
+  const el = canvas.querySelector(`[data-id="${id}"] ${part}`)!;
+  const b = el.getBoundingClientRect();
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height / 2;
+  const send = (target: Element, type: string, k: number) =>
+    target.dispatchEvent(new PointerEvent(type, { clientX: x + dx * k, clientY: y + dy * k, button: 0, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true }));
+  send(el, "pointerdown", 0);
+  send(canvas, "pointermove", 0.5);
+  send(canvas, "pointermove", 1);
+  send(canvas, "pointerup", 1);
+  editor.renderNow();
 }

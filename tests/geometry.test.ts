@@ -62,9 +62,10 @@ describe("bent connectors", () => {
     }
   });
 
-  it("leaves from the other side when the bend is behind the shape", () => {
+  it("keeps its start when the bend is behind the shape", () => {
     const g = edgeGeometry(a, "right", b, "left", "elbow", [{ x: -80, y: 30 }, { x: -80, y: 230 }]);
-    expect(g.start).toEqual({ x: 0, y: 30 });
+    expect(g.start).toEqual({ x: 100, y: 30 });
+    expect(g.route[1].x).toBeGreaterThan(100);
     expect(g.end).toEqual({ x: 300, y: 230 });
   });
 
@@ -186,7 +187,7 @@ describe("shapes", () => {
     for (const kind of ["diamond", "triangle", "pentagon", "hexagon", "parallelogram", "trapezoid"] as const)
       for (const size of [DEFAULT_SIZE[kind], { w: 60, h: 200 }, { w: 300, h: 50 }]) {
         const n = { x: 10, y: 20, ...size, kind };
-        for (const side of SIDES) expect(gap(corners(shapePath(n)), anchor(n, side)), `${kind} ${side}`).toBeLessThan(0.1);
+        for (const side of SIDES) for (const at of [0.04, 0.2, 0.5, 0.77, 0.96]) expect(gap(corners(shapePath(n)), anchor(n, side, at)), `${kind} ${side} ${at}`).toBeLessThan(0.1);
       }
   });
 

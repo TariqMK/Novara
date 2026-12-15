@@ -17,9 +17,9 @@ Novara is a flowchart app for your computer. You add shapes, connect them and sa
 
 Point at a shape and select one of the **+** buttons around it. Novara adds the next shape on that side, already connected, and you start typing its text.
 
-### Connectors find their own way
+### Connectors stay where you put them
 
-Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors, make them dashed or dotted, and give them one of 8 colours.
+Each end of a connector stays at its place on the shape. Move a shape and its connectors follow, with neat right angles. Drag an end to move it around the shape or to another shape. You can also use straight or curved connectors, make them dashed or dotted, and give them one of 8 colours.
 
 ### Bend and label any connector
 
@@ -140,6 +140,16 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 3. Type the text. Press **Enter** to finish.
 4. To move the text, drag it along the line. It snaps to the middle.
 
+### Move the end of a connector
+
+1. Select the connector. A white ring appears at each end.
+2. Drag a ring to a new place on the outline of the shape. To connect a different shape, drag the ring onto that shape.
+
+An end snaps to the middle of a side, or level with the other end. To turn off snapping for a moment, hold **Alt** (**Option** on a Mac) while you drag.
+
+> [!NOTE]
+> Novara 1.3.0 and earlier open these files, but put each end in the middle of its side.
+
 ### Bend a connector
 
 1. Select the connector. Handles appear on the line.
@@ -153,6 +163,24 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 
 > [!NOTE]
 > A change from **Elbow** to **Straight** or **Curved**, or back, removes the bends. **Undo** restores them.
+
+### Copy and paste
+
+1. Select one or more shapes or connectors.
+2. Use a shortcut:
+
+| Command | Windows and Linux | Mac |
+|---|---|---|
+| **Copy** | Ctrl+C | Cmd+C |
+| **Cut** | Ctrl+X | Cmd+X |
+| **Paste** | Ctrl+V | Cmd+V |
+| **Duplicate** | Ctrl+D | Cmd+D |
+
+- **Shapes:** a copy includes the connectors between the selected shapes.
+- **Connectors without shapes:** the copy connects the same two shapes. Both shapes must still be in the diagram.
+
+> [!NOTE]
+> On a Mac, **Ctrl+C**, **Ctrl+X** and **Ctrl+V** also work on the canvas. **Ctrl+V** pastes only what you copied in the same window.
 
 ### Change what is in front
 
@@ -285,7 +313,8 @@ A diagram file looks like this:
 
 - `kind`: `rect`, `pill`, `diamond`, `ellipse`, `text`, `circle`, `triangle`, `pentagon`, `hexagon`, `parallelogram`, `trapezoid`, `cylinder` or `document`. A `circle` uses the larger of `w` and `h` for both.
 - `color`: `paper`, `coral`, `amber`, `mint`, `sky`, `lilac`, `rose` or `ink`. On a connector it is optional and cannot be `paper`. A connector without `color` is grey.
-- `side`: `top`, `right`, `bottom`, `left`, or `null` to pick the side automatically.
+- `side`: `top`, `right`, `bottom`, `left`, or `null`. For `null`, Novara picks a side when it opens the file, and the end then stays there.
+- `at`: optional, next to `side`. The place of the end along that side, from `0` (left or top) to `1` (right or bottom). Without it, the end is in the middle.
 - `fill`: `solid`, `none`, `hatch`, `cross`, `lines` or `dots`.
 - `line`: `solid`, `dashed` or `dotted`, for shape borders and connectors.
 - `group`: optional. Shapes with the same value are one group. A group needs at least two shapes.

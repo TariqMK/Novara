@@ -57,8 +57,10 @@ export interface Point {
 
 export interface EdgeEnd {
   node: string;
-  /** Fixed side, or null to pick the best side from the node positions. */
+  /** The side it is fixed to. Null only in files without one: the editor then picks a side and fixes it (see pinEnds). */
   side: Side | null;
+  /** How far along the side, from 0 (left or top) to 1 (right or bottom). Absent means the middle. */
+  at?: number;
 }
 
 export interface DiagramEdge {
@@ -156,8 +158,8 @@ export function serialize(d: Diagram): string {
     })),
     edges: d.edges.map((e) => ({
       id: e.id,
-      from: { node: e.from.node, side: e.from.side },
-      to: { node: e.to.node, side: e.to.side },
+      from: { ...e.from },
+      to: { ...e.to },
       label: e.label,
       style: e.style,
       arrow: e.arrow,
@@ -258,7 +260,8 @@ export function dropLoneGroups(nodes: DiagramNode[]): void {
 
 function end(v: unknown): EdgeEnd | null {
   if (!isObj(v) || typeof v.node !== "string") return null;
-  return { node: v.node, side: v.side == null ? null : pick(v.side, SIDES, null as Side | null) };
+  const side = v.side == null ? null : pick(v.side, SIDES, null as Side | null);
+  return { node: v.node, side, ...(side && typeof v.at === "number" && v.at >= 0 && v.at <= 1 ? { at: v.at } : {}) };
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {

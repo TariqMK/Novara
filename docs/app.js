@@ -86,14 +86,6 @@
     return rounded(pts, 10);
   }
 
-  /** The sides that face each other, as the app picks them. */
-  function facing(a, b) {
-    const hgap = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
-    const vgap = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
-    if (hgap >= vgap) return b.x > a.x ? ["right", "left"] : ["left", "right"];
-    return b.y > a.y ? ["bottom", "top"] : ["top", "bottom"];
-  }
-
   function setup(svg, id) {
     const defs = el("defs", {}, svg);
     const filter = el("filter", { id: `${id}-sh`, x: "-20%", y: "-20%", width: "140%", height: "160%" }, defs);
@@ -291,10 +283,9 @@
     const edge = drawEdge(s, "");
     drawNode(s, A);
     const nb = drawNode(s, B);
-    const spots = [{ x: 280, y: 92 }, { x: 292, y: 168 }, { x: 236, y: 12 }, { x: 52, y: 176 }];
+    const spots = [{ x: 280, y: 92 }, { x: 292, y: 168 }, { x: 236, y: 12 }, { x: 232, y: 176 }];
     const draw = () => {
-      const [sa, sb] = facing(A, B);
-      edge.path.setAttribute("d", elbow(A, sa, B, sb));
+      edge.path.setAttribute("d", elbow(A, "right", B, "left"));
       nb.paint();
     };
     draw();

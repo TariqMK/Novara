@@ -1,0 +1,84 @@
+// Tests that connector ends stay where the user puts them, and that elbows find a way around the shapes.
+import { describe, expect, it } from "vitest";
+import { anchor, edgeGeometry, lineCrossesBox, placeOn, type Pt } from "../src/geometry";
+import { EDGE_STYLES, makeEdge, makeNode, parse, serialize, SHAPE_KINDS, SIDES, type Diagram } from "../src/model";
+import { edgeGeom, pinEnds } from "../src/render";
+
+const byId = (d: Diagram) => new Map(d.nodes.map((n) => [n.id, n]));
+const spots: Pt[] = [];
+for (const x of [-500, -190, -60, 0, 150, 500]) for (const y of [-400, -110, 0, 90, 400]) if (x || y) spots.push({ x, y });
+
+describe("connector ends", () => {
+  it("never move on their shape when the other shape moves", () => {
+    for (const style of EDGE_STYLES)
+      for (const side of SIDES)
+        for (const points of [undefined, [{ x: 150, y: 30 }], [{ x: 150, y: 30 }, { x: 150, y: 230 }], [{ x: 150, y: 0 }, { x: 150, y: 200 }, { x: 260, y: 200 }, { x: 260, y: 90 }]]) {
+          const [a, b] = [makeNode("rect", 0, 0), makeNode("diamond", 0, 0)];
+          const e = { ...makeEdge(a.id, b.id, side, "top"), style, points };
+          e.from.at = 0.3;
+          for (const p of spots) {
+            Object.assign(b, p);
+            const g = edgeGeom(e, byId({ nodes: [a, b], edges: [] }))!;
+            expect(g.start).toEqual(anchor(a, side, 0.3));
+            expect(g.end).toEqual(anchor(b, "top"));
+          }
+        }
+  });
+
+  it("without a side are fixed where they are drawn, so old files look the same", () => {
+    for (const style of EDGE_STYLES)
+      for (const points of [undefined, [{ x: -200, y: 0 }, { x: -200, y: 260 }]]) {
+        const d: Diagram = { nodes: [makeNode("rect", 0, 0), makeNode("pill", 300, 260)], edges: [] };
+        const e = { ...makeEdge(d.nodes[0].id, d.nodes[1].id), style, ...(points ? { points } : {}) };
+        const before = edgeGeom(e, byId(d))!;
+        pinEnds([e], d.nodes);
+        expect(e.from.side && e.to.side).toBeTruthy();
+        expect(edgeGeom(e, byId(d))).toEqual(before);
+        d.nodes[1].x = -900;
+        expect(edgeGeom(e, byId(d))!.start).toEqual(before.start);
+      }
+  });
+
+  it("are saved with their place, and bad places are ignored", () => {
+    const d: Diagram = { nodes: [makeNode("rect", 0, 0), makeNode("rect", 300, 0)], edges: [] };
+    const e = makeEdge(d.nodes[0].id, d.nodes[1].id, "top", "left");
+    e.from.at = 0.2;
+    d.edges.push(e);
+    expect(parse(serialize(d))).toEqual(d);
+    const bad = JSON.parse(serialize(d));
+    bad.edges[0].from.at = 4;
+    expect(parse(JSON.stringify(bad)).edges[0].from).toEqual({ node: e.from.node, side: "top" });
+  });
+
+  it("can be put anywhere around a shape, and snap to the middle", () => {
+    const b = { x: 0, y: 0, w: 200, h: 100 };
+    expect(placeOn(b, { x: 40, y: -5 })).toEqual({ side: "top", at: 0.2 });
+    expect(placeOn(b, { x: 230, y: 75 })).toEqual({ side: "right", at: 0.75 });
+    expect(placeOn(b, { x: 104, y: 120 }, [], 6)).toEqual({ side: "bottom" });
+    expect(placeOn(b, { x: -9, y: 22 }, [{ x: -300, y: 20 }], 6)).toEqual({ side: "left", at: 0.2 });
+  });
+
+  it("stay inside the box of every shape", () => {
+    for (const kind of SHAPE_KINDS) for (const side of SIDES) for (let at = 0.04; at <= 0.96; at += 0.02) {
+      const n = { ...makeNode(kind, 100, 100) };
+      const p = anchor(n, side, at);
+      expect(p.x >= n.x - 0.01 && p.x <= n.x + n.w + 0.01 && p.y >= n.y - 0.01 && p.y <= n.y + n.h + 0.01, `${kind} ${side} ${at}`).toBe(true);
+    }
+  });
+});
+
+describe("elbow routes", () => {
+  it("go around both shapes whichever sides they use", () => {
+    const a = { x: 0, y: 0, w: 168, h: 72 };
+    for (const x of [-400, 0, 400]) for (const y of [-300, 0, 300]) {
+      if (!x && !y) continue;
+      const b = { ...a, x, y };
+      for (const sa of SIDES) for (const sb of SIDES) {
+        const { route } = edgeGeometry(a, sa, b, sb, "elbow");
+        const where = `${sa} to ${sb} at ${x},${y}`;
+        expect(lineCrossesBox(route, a) || lineCrossesBox(route, b), where).toBe(false);
+        for (let i = 1; i < route.length; i++) expect(Math.min(Math.abs(route[i].x - route[i - 1].x), Math.abs(route[i].y - route[i - 1].y)), where).toBeLessThan(0.01);
+      }
+    }
+  });
+});

@@ -223,6 +223,10 @@ button:focus-visible {
   cursor: move;
 }
 
+.canvas .end {
+  cursor: move;
+}
+
 .canvas .bend.run-h {
   cursor: ns-resize;
 }

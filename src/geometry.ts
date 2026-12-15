@@ -32,38 +32,75 @@ export function center(b: Box): Pt {
 /** A box that may be a shape, whose outline can lie inside the box. */
 export type Shape = Box & { kind?: string };
 
-/** The point in the middle of a side where connectors attach, on the shape's own outline. */
-export function anchor(b: Shape, side: Side): Pt {
-  const c = center(b);
-  const inset = sideInset(b, side);
+/** A point on a shape's outline where a connector attaches: a fraction of the way along one side. */
+export function anchor(b: Shape, side: Side, at = 0.5): Pt {
+  const inset = sideInset(b, side, at);
+  const x = b.x + b.w * at;
+  // The sides of a document end where its wave starts.
+  const y = b.y + Math.min(b.h * at, b.kind === "document" ? b.h - wave(b) : b.h);
   switch (side) {
     case "top":
-      return { x: c.x, y: b.y + inset };
+      return { x, y: b.y + inset };
     case "right":
-      return { x: b.x + b.w - inset, y: c.y };
+      return { x: b.x + b.w - inset, y };
     case "bottom":
-      return { x: c.x, y: b.y + b.h - inset };
+      return { x, y: b.y + b.h - inset };
     case "left":
-      return { x: b.x + inset, y: c.y };
+      return { x: b.x + inset, y };
   }
 }
 
-/** How far the outline lies inside the box at the middle of a side. */
-function sideInset(b: Shape, side: Side): number {
+/** How far the outline lies inside the box, at a fraction of the way along a side. */
+function sideInset(b: Shape, side: Side, at: number): number {
   const across = side === "left" || side === "right";
+  const length = across ? b.h : b.w;
+  const depth = across ? b.w : b.h;
+  const pts = polygonPoints(b);
+  if (pts) return polygonInset(b, pts, side, at);
+  /** Inset of a quarter ellipse, d of the way (0 to 1) from where it starts to where it is level. */
+  const round = (d: number) => 1 - Math.sqrt(Math.max(0, 1 - (1 - Math.min(1, d)) ** 2));
+  const fromEnd = Math.min(at, 1 - at);
   switch (b.kind) {
-    case "triangle":
-      return across ? b.w / 4 : 0;
-    case "pentagon":
-      return across ? b.w * PENTAGON.foot * ((0.5 - PENTAGON.arm) / (1 - PENTAGON.arm)) : 0;
-    case "parallelogram":
-    case "trapezoid":
-      return across ? slant(b) / 2 : 0;
-    case "document":
-      return side === "bottom" ? wave(b) : 0;
-    default:
-      return 0;
+    case "circle":
+    case "ellipse":
+      return (depth / 2) * round(fromEnd * 2);
+    case "cylinder":
+      return across ? (depth / 2) * round((fromEnd * length) / cap(b)) : cap(b) * round(fromEnd * 2);
+    case "document": {
+      if (side !== "bottom") return 0;
+      const s = fromEnd * 2;
+      return wave(b) * (1 + (at < 0.5 ? -4 : 4) * s * (1 - s));
+    }
+    default: {
+      const r = cornerRadius(b);
+      return r * round((fromEnd * length) / r);
+    }
   }
+}
+
+/** Where a straight line into the box, at a fraction of the way along a side, first meets a polygon. */
+function polygonInset(b: Box, pts: Pt[], side: Side, at: number): number {
+  const [k, m] = side === "left" || side === "right" ? (["y", "x"] as const) : (["x", "y"] as const);
+  const v = b[k] + (k === "x" ? b.w : b.h) * at;
+  const hits: number[] = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    const t = (v - p[k]) / (q[k] - p[k]);
+    if (t >= -1e-9 && t <= 1 + 1e-9) hits.push(p[m] + (q[m] - p[m]) * t);
+  });
+  if (!hits.length) return 0;
+  return side === "top" || side === "left" ? Math.min(...hits) - b[m] : b[m] + (m === "x" ? b.w : b.h) - Math.max(...hits);
+}
+
+/** The place on a shape's outline nearest to a pointer, as a side and a fraction along it. Lines up with any of the given points within reach. */
+export function placeOn(b: Shape, p: Pt, align: Pt[] = [], reach = 0): { side: Side; at?: number } {
+  const side = nearestSide(b, p);
+  const k = side === "left" || side === "right" ? "y" : "x";
+  const length = k === "x" ? b.w : b.h;
+  const middle = center(b)[k];
+  const v = [middle, ...align.map((q) => q[k])].find((o) => Math.abs(o - p[k]) <= reach) ?? p[k];
+  const at = Math.round(Math.max(0.04, Math.min(0.96, (v - b[k]) / length)) * 1000) / 1000;
+  return at === 0.5 ? { side } : { side, at };
 }
 
 // Proportions of the shapes below, shared by their outline, text area and connector points.
@@ -107,13 +144,36 @@ export function resolveSides(a: DiagramNode, sa: Side | null, b: DiagramNode, sb
 /**
  * Routes an orthogonal connector from side sa of a point p1 to side sb of p2.
  * Leaves each node straight out for a short stub, then joins the stubs with
- * at most two bends. Returns the corner points, with straight runs merged.
+ * at most two bends, or goes around the two boxes if that would cut through them.
+ * Returns the corner points, with straight runs merged.
  */
-export function routeElbow(p1: Pt, sa: Side, p2: Pt, sb: Side): Pt[] {
+export function routeElbow(p1: Pt, sa: Side, p2: Pt, sb: Side, boxA?: Box, boxB?: Box): Pt[] {
+  const a = stubEnd(p1, sa, boxA);
+  const b = stubEnd(p2, sb, boxB);
+  let mid = joinStubs(a, sa, b, sb);
+  const boxes = [boxA, boxB].filter((q) => !!q);
+  if (boxes.length) mid = goAround(a, sa, b, sb, boxes, mid);
+  return simplify([p1, a, ...mid, b, p2]);
+}
+
+/** Where the short straight piece that leaves a shape ends, clear of the shape's box. */
+function stubEnd(p: Pt, side: Side, box?: Box): Pt {
+  switch (side) {
+    case "top":
+      return { x: p.x, y: (box ? box.y : p.y) - STUB };
+    case "right":
+      return { x: (box ? box.x + box.w : p.x) + STUB, y: p.y };
+    case "bottom":
+      return { x: p.x, y: (box ? box.y + box.h : p.y) + STUB };
+    case "left":
+      return { x: (box ? box.x : p.x) - STUB, y: p.y };
+  }
+}
+
+/** Corners that join two stubs with at most two bends, whatever is in the way. */
+function joinStubs(a: Pt, sa: Side, b: Pt, sb: Side): Pt[] {
   const da = DIR[sa];
   const db = DIR[sb];
-  const a = { x: p1.x + da.x * STUB, y: p1.y + da.y * STUB };
-  const b = { x: p2.x + db.x * STUB, y: p2.y + db.y * STUB };
   const aH = da.x !== 0;
   const bH = db.x !== 0;
   let mid: Pt[];
@@ -143,7 +203,45 @@ export function routeElbow(p1: Pt, sa: Side, p2: Pt, sb: Side): Pt[] {
     if ((c.y - a.y) * da.y >= 0 && (c.x - b.x) * db.x >= 0) mid = [c];
     else mid = [{ x: b.x, y: a.y }];
   }
-  return simplify([p1, a, ...mid, b, p2]);
+  return mid;
+}
+
+/** Keeps the given corners if they stay clear of both boxes. Otherwise finds the simplest, then shortest, way around. */
+function goAround(a: Pt, sa: Side, b: Pt, sb: Side, boxes: Box[], plain: Pt[]): Pt[] {
+  const back = (from: Pt, to: Pt, side: Side) => (to.x - from.x) * DIR[side].x + (to.y - from.y) * DIR[side].y < -0.01;
+  /** How often a route cuts through a box or turns straight back into its own shape. */
+  const faults = (mid: Pt[]) => {
+    const pts = [a, ...mid, b];
+    let n = 0;
+    for (let i = 1; i < pts.length; i++) for (const q of boxes) if (lineCrossesBox([pts[i - 1], pts[i]], q)) n++;
+    return n + Number(back(a, pts[1], sa)) + Number(back(b, pts[pts.length - 2], sb));
+  };
+  let least = faults(plain);
+  if (!least) return plain;
+
+  // Lanes to try: level with each stub, between the two boxes, and just outside both.
+  const lanes = (k: "x" | "y", size: "w" | "h") => {
+    const lo = boxes.map((q) => q[k]);
+    const hi = boxes.map((q) => q[k] + q[size]);
+    return [(Math.min(...hi) + Math.max(...lo)) / 2, a[k], b[k], Math.min(...lo) - STUB, Math.max(...hi) + STUB];
+  };
+  const xs = lanes("x", "w");
+  const ys = lanes("y", "h");
+  const routes: Pt[][] = [[{ x: a.x, y: b.y }], [{ x: b.x, y: a.y }]];
+  for (const x of xs) routes.push([{ x, y: a.y }, { x, y: b.y }]);
+  for (const y of ys) routes.push([{ x: a.x, y }, { x: b.x, y }]);
+  for (const x of xs) for (const y of ys) routes.push([{ x, y: a.y }, { x, y }, { x: b.x, y }], [{ x: a.x, y }, { x, y }, { x, y: b.y }]);
+
+  let best = plain;
+  let cost = Infinity;
+  for (const r of routes) {
+    const n = faults(r);
+    if (n > least || (n === least && cost === Infinity)) continue;
+    const pts = [a, ...r, b];
+    const c = simplify(pts).length * 1e5 + lineLength(pts);
+    if (n < least || c < cost) [best, cost, least] = [r, c, n];
+  }
+  return best;
 }
 
 /** Removes repeated points and points in the middle of a straight run. */
@@ -198,14 +296,18 @@ export const CURVE_STEPS = 24;
 
 /**
  * Full geometry of a connector between two nodes in a given style, through the user's own
- * bends if there are any, with the label a given fraction of the way along.
+ * bends if there are any, with the label a given fraction of the way along. The ends stay where they are put:
+ * on the given side of each shape, a given fraction of the way along it.
  */
-export function edgeGeometry(a: Shape, sa: Side, b: Shape, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5): EdgeGeometry {
+export function edgeGeometry(a: Shape, sa: Side, b: Shape, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5, atA = 0.5, atB = 0.5): EdgeGeometry {
+  const p1 = anchor(a, sa, atA);
+  const p2 = anchor(b, sb, atB);
   if (style === "elbow") {
-    const route = points.length ? routeBends(a, sa, b, sb, points) : routeElbow(anchor(a, sa), sa, anchor(b, sb), sb);
+    const auto = () => routeElbow(p1, sa, p2, sb, a, b);
+    const route = points.length ? routeBends(p1, sa, p2, sb, points) ?? auto() : auto();
     return finish(roundedPath(route), route, route, labelAt);
   }
-  const route = [anchor(a, sa), ...points, anchor(b, sb)];
+  const route = [p1, ...points, p2];
   if (style === "straight") return finish(roundedPath(route), route, route, labelAt);
 
   const spans = curveSpans(route, DIR[sa], DIR[sb]);
@@ -238,46 +340,58 @@ function curveSpans(pts: Pt[], da: Pt, db: Pt): [Pt, Pt, Pt, Pt][] {
   });
 }
 
-/** The side a connector leaves from: the given one, unless its first bend lies behind that side. */
-export function sideTowards(b: Shape, side: Side, bend: Pt): Side {
+/** The side a connector without a fixed one leaves from: the given one, unless its bends lead away from another side. */
+export function sideTowards(b: Shape, side: Side, style: EdgeStyle, bend: Pt, next?: Pt): Side {
+  if (style === "elbow") {
+    if (!next) return side;
+    // The run between the first two bends is at right angles to the run that leaves the shape.
+    const c = center(b);
+    return isUpright(bend, next) ? (bend.x >= c.x ? "right" : "left") : bend.y >= c.y ? "bottom" : "top";
+  }
   const p = anchor(b, side);
   const ahead = (bend.x - p.x) * DIR[side].x + (bend.y - p.y) * DIR[side].y;
   return ahead < 0 ? nearestSide(b, bend) : side;
 }
 
+const isUpright = (p: Pt, q: Pt) => Math.abs(p.x - q.x) <= Math.abs(p.y - q.y);
+
 /** Shortest run between a shape and the first bend, so the arrowhead always fits. */
 const MIN_RUN = 14;
 
 /**
- * Elbow route through the user's own bends. The bends stay where they were put; the runs that touch
- * the shapes slide with them, and leave from the other side when a bend ends up behind the shape.
+ * Elbow route through the user's own bends. The ends never move. The bends stay where they were put, except
+ * that a run in front of a shape is pushed along when the shape gets too close to it.
+ * Returns null when no such route fits, so the automatic one is used until there is room again.
  */
-function routeBends(a: Shape, sa: Side, b: Shape, sb: Side, points: Pt[]): Pt[] {
-  const pts = points.map((p) => ({ ...p }));
-  const n = pts.length;
-  // The run between the first two bends is at right angles to the run that leaves the shape.
-  const across = (p: Pt, q: Pt) => Math.abs(p.x - q.x) <= Math.abs(p.y - q.y);
-  const aH = n > 1 ? across(pts[0], pts[1]) : DIR[sa].x !== 0;
-  const bH = n > 1 ? across(pts[n - 1], pts[n - 2]) : DIR[sb].x !== 0;
-
-  const attach = (box: Shape, horizontal: boolean, bend: Pt, next: Pt | undefined): Pt => {
-    const c = center(box);
-    const axis = horizontal ? "x" : "y";
-    const half = (horizontal ? box.w : box.h) / 2;
-    const dir = bend[axis] >= c[axis] ? 1 : -1;
-    if (next && (bend[axis] - c[axis]) * dir < half + MIN_RUN) bend[axis] = next[axis] = c[axis] + dir * (half + MIN_RUN);
-    const p = anchor(box, horizontal ? (dir > 0 ? "right" : "left") : dir > 0 ? "bottom" : "top");
-    if (horizontal) bend.y = p.y;
-    else bend.x = p.x;
-    return p;
-  };
-  // Twice, because making room at one end can take room from the other.
-  let p1 = pts[0];
-  let p2 = pts[n - 1];
-  for (let i = 0; i < 2; i++) {
-    p1 = attach(a, aH, pts[0], pts[1]);
-    p2 = attach(b, bH, pts[n - 1], pts[n - 2]);
+function routeBends(p1: Pt, sa: Side, p2: Pt, sb: Side, points: Pt[]): Pt[] | null {
+  const level = (s: Side) => DIR[s].x !== 0;
+  let pts = points.map((p) => ({ ...p }));
+  if (pts.length === 1) {
+    const [p] = pts;
+    if (level(sa) !== level(sb)) return null;
+    pts = level(sa) ? [{ x: p.x, y: p1.y }, { x: p.x, y: p2.y }] : [{ x: p1.x, y: p.y }, { x: p2.x, y: p.y }];
+    if (dist(pts[0], pts[1]) < 0.01) return null;
   }
+  // When an end was moved to a side the bends do not suit, it gets a short piece of its own first.
+  const suit = (list: Pt[], p: Pt, side: Side): Pt[] => {
+    if (isUpright(list[0], list[1]) === level(side)) return list;
+    const s = stubEnd(p, side);
+    return [s, level(side) ? { x: s.x, y: list[0].y } : { x: list[0].x, y: s.y }, ...list.slice(1)];
+  };
+  pts = suit(pts, p1, sa);
+  pts = suit(pts.reverse(), p2, sb).reverse();
+  const n = pts.length;
+
+  const room = (p: Pt, side: Side, bend: Pt) => (bend.x - p.x) * DIR[side].x + (bend.y - p.y) * DIR[side].y >= MIN_RUN - 0.01;
+  const attach = (p: Pt, side: Side, bend: Pt, next: Pt) => {
+    const [m, k] = level(side) ? (["x", "y"] as const) : (["y", "x"] as const);
+    if (!room(p, side, bend)) bend[m] = next[m] = p[m] + DIR[side][m] * MIN_RUN;
+    bend[k] = p[k];
+  };
+  attach(p1, sa, pts[0], pts[1]);
+  attach(p2, sb, pts[n - 1], pts[n - 2]);
+  // With a single run between the shapes, making room at one end can take it from the other.
+  if (!room(p1, sa, pts[0])) return null;
 
   // Bends from a hand-edited file may not line up: add a corner wherever two do not.
   const out: Pt[] = [p1];
@@ -390,35 +504,14 @@ export function linesCross(a: Pt[], b: Pt[]): boolean {
 /** SVG path data for a node's outline. */
 export function shapePath(n: Box & { kind: string }): string {
   const { x, y, w, h } = n;
+  const pts = polygonPoints(n);
+  if (pts) return `M${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join(" L")} Z`;
   switch (n.kind) {
-    case "diamond":
-      return `M${f(x + w / 2)} ${f(y)} L${f(x + w)} ${f(y + h / 2)} L${f(x + w / 2)} ${f(y + h)} L${f(x)} ${f(y + h / 2)} Z`;
     case "circle":
     case "ellipse": {
       const rx = w / 2;
       const ry = h / 2;
       return `M${f(x)} ${f(y + ry)} A${f(rx)} ${f(ry)} 0 1 0 ${f(x + w)} ${f(y + ry)} A${f(rx)} ${f(ry)} 0 1 0 ${f(x)} ${f(y + ry)} Z`;
-    }
-    case "pill":
-      return roundRect(x, y, w, h, h / 2);
-    case "triangle":
-      return polygon([[x + w / 2, y], [x + w, y + h], [x, y + h]]);
-    case "pentagon": {
-      const arm = y + h * PENTAGON.arm;
-      const foot = w * PENTAGON.foot;
-      return polygon([[x + w / 2, y], [x + w, arm], [x + w - foot, y + h], [x + foot, y + h], [x, arm]]);
-    }
-    case "hexagon": {
-      const c = hexCut(n);
-      return polygon([[x + c, y], [x + w - c, y], [x + w, y + h / 2], [x + w - c, y + h], [x + c, y + h], [x, y + h / 2]]);
-    }
-    case "parallelogram": {
-      const s = slant(n);
-      return polygon([[x + s, y], [x + w, y], [x + w - s, y + h], [x, y + h]]);
-    }
-    case "trapezoid": {
-      const s = slant(n);
-      return polygon([[x + s, y], [x + w - s, y], [x + w, y + h], [x, y + h]]);
     }
     case "cylinder": {
       const r = cap(n);
@@ -438,13 +531,43 @@ export function shapePath(n: Box & { kind: string }): string {
       );
     }
     default:
-      return roundRect(x, y, w, h, Math.min(12, h / 2, w / 2));
+      return roundRect(x, y, w, h, cornerRadius(n));
   }
 }
 
-function polygon(pts: [number, number][]): string {
-  return `M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join(" L")} Z`;
+/** The corners of the shapes made of straight lines, or null for the others. */
+function polygonPoints(n: Shape): Pt[] | null {
+  const { x, y, w, h } = n;
+  const at = (...pts: [number, number][]) => pts.map(([px, py]) => ({ x: x + px, y: y + py }));
+  switch (n.kind) {
+    case "diamond":
+      return at([w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]);
+    case "triangle":
+      return at([w / 2, 0], [w, h], [0, h]);
+    case "pentagon": {
+      const arm = h * PENTAGON.arm;
+      const foot = w * PENTAGON.foot;
+      return at([w / 2, 0], [w, arm], [w - foot, h], [foot, h], [0, arm]);
+    }
+    case "hexagon": {
+      const c = hexCut(n);
+      return at([c, 0], [w - c, 0], [w, h / 2], [w - c, h], [c, h], [0, h / 2]);
+    }
+    case "parallelogram": {
+      const s = slant(n);
+      return at([s, 0], [w, 0], [w - s, h], [0, h]);
+    }
+    case "trapezoid": {
+      const s = slant(n);
+      return at([s, 0], [w - s, 0], [w, h], [0, h]);
+    }
+    default:
+      return null;
+  }
 }
+
+/** Corner radius of rectangles and pills. */
+const cornerRadius = (n: Shape) => Math.min(n.kind === "pill" ? Infinity : 12, n.h / 2, n.w / 2);
 
 function roundRect(x: number, y: number, w: number, h: number, r: number): string {
   r = Math.min(r, w / 2, h / 2);

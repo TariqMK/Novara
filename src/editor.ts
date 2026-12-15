@@ -3,6 +3,8 @@
 
 import {
   anchor,
+  autoSides,
+  center,
   boundsOf,
   CURVE_STEPS,
   DIR,
@@ -13,7 +15,7 @@ import {
   lineLength,
   moveRun,
   nearestOnLine,
-  nearestSide,
+  placeOn,
   pointAlong,
   resizeBox,
   simplify,
@@ -29,6 +31,7 @@ import {
 import { History } from "./history";
 import {
   EDGE_COLORS,
+  type EdgeEnd,
   type EdgeColor,
   cloneDiagram,
   dropLoneGroups,
@@ -55,13 +58,16 @@ import {
 } from "./model";
 import { applyOrder, ORDER_MOVES, paintOrder, reordered, type OrderMove } from "./order";
 import { COLOR_NAMES, DARK, LIGHT, type Theme } from "./palette";
-import { defs, diagramBounds, edgeColor, edgeGeom, itemsMarkup, itemsOverlap, labelBox } from "./render";
+import { defs, diagramBounds, edgeColor, edgeGeom, itemsMarkup, itemsOverlap, labelBox, pinEnds } from "./render";
 import { FONT_SIZE, LABEL_SIZE, LINE_HEIGHT, wrapText } from "./text";
 
 export type Tool = "select" | ShapeKind;
 
 export const ACCENT = "#E8603C";
 const HANDLE_GAP = 18;
+/** How close, in screen pixels, a connector end snaps to the middle of a side or level with the other end. */
+const SNAP_END = 7;
+const OPPOSITE: Record<Side, Side> = { top: "bottom", right: "left", bottom: "top", left: "right" };
 const HOVER_MARGIN = 34;
 const NEW_NODE_GAP = 72;
 const ZOOM_MIN = 0.2;
@@ -79,7 +85,8 @@ type Drag =
   | { type: "move"; start: Pt; orig: Map<string, Pt>; bends: Map<string, Pt[]>; recorded: boolean; moved: boolean }
   | { type: "pan"; start: Pt; origX: number; origY: number }
   | { type: "marquee"; start: Pt; cur: Pt; base: Set<string> }
-  | { type: "connect"; from: string; side: Side; startScreen: Pt; cur: Pt; target: string | null }
+  | { type: "connect"; from: string; side: Side; startScreen: Pt; cur: Pt; target: string | null; snap: boolean }
+  | { type: "end"; id: string; end: "from" | "to"; node: string; start: Pt; recorded: boolean }
   | { type: "bend"; id: string; grip: Grip; base: Pt[]; start: Pt; recorded: boolean }
   | { type: "label"; id: string; start: Pt; orig: Pt; recorded: boolean }
   | { type: "resize"; id: string; corner: Corner; orig: Box; start: Pt; recorded: boolean };
@@ -113,7 +120,7 @@ export class Editor {
   private guides: Guide[] = [];
   private editing: Editing | null = null;
   private spaceDown = false;
-  private clipboard: Diagram | null = null;
+  private clipboard: Clip | null = null;
   private pasteCount = 0;
   private frame = 0;
   private ctxKey = "";
@@ -164,6 +171,8 @@ export class Editor {
     applyTheme();
 
     this.svg.addEventListener("pointerdown", (e) => this.pointerDown(e));
+    // Without this, the click itself would then take the keyboard away from the canvas, and Copy and Paste would stop working.
+    this.svg.addEventListener("mousedown", (e) => e.preventDefault());
     this.svg.addEventListener("pointermove", (e) => this.pointerMove(e));
     this.svg.addEventListener("pointerup", (e) => this.pointerUp(e));
     this.svg.addEventListener("pointercancel", (e) => this.pointerUp(e));
@@ -176,7 +185,10 @@ export class Editor {
     this.svg.addEventListener("dblclick", (e) => this.doubleClick(e));
     this.svg.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
     this.ctxBar.addEventListener("pointerdown", (e) => e.stopPropagation());
-    this.ctxBar.addEventListener("click", (e) => this.ctxClick(e));
+    this.ctxBar.addEventListener("click", (e) => {
+      this.ctxClick(e);
+      this.focusCanvas();
+    });
     window.addEventListener("keydown", (e) => this.keyDown(e));
     window.addEventListener("keyup", (e) => {
       if (e.code === "Space") {
@@ -193,6 +205,7 @@ export class Editor {
   load(d: Diagram): void {
     this.finishEditing();
     this.doc = d;
+    pinEnds(d.edges, d.nodes);
     this.sel.clear();
     this.history.clear();
     this.hover = null;
@@ -341,7 +354,7 @@ export class Editor {
     if (handle) {
       const id = handle.getAttribute("data-for")!;
       const side = handle.getAttribute("data-handle") as Side;
-      this.drag = { type: "connect", from: id, side, startScreen: { x: e.clientX, y: e.clientY }, cur: p, target: null };
+      this.drag = { type: "connect", from: id, side, startScreen: { x: e.clientX, y: e.clientY }, cur: p, target: null, snap: true };
       return;
     }
 
@@ -351,6 +364,14 @@ export class Editor {
       if (n) {
         this.drag = { type: "resize", id: n.id, corner: resize.getAttribute("data-resize") as Corner, orig: { ...n }, start: p, recorded: false };
       }
+      return;
+    }
+
+    const end = t.closest("[data-end]");
+    const held = end && this.edge(end.getAttribute("data-edge")!);
+    if (end && held) {
+      const which = end.getAttribute("data-end") as "from" | "to";
+      this.drag = { type: "end", id: held.id, end: which, node: held[which].node, start: p, recorded: false };
       return;
     }
 
@@ -464,7 +485,22 @@ export class Editor {
       }
       case "connect": {
         d.cur = p;
+        d.snap = !e.altKey;
         d.target = this.nodeAt(p, 0, d.from)?.id ?? null;
+        break;
+      }
+      case "end": {
+        const ed = this.edge(d.id);
+        if (!ed) break;
+        if (!d.recorded) {
+          if (dist(d.start, p) * this.view.z < 4) return;
+          this.history.record(this.doc);
+          d.recorded = true;
+        }
+        // It follows the outline of its own shape, or moves to another shape under the pointer.
+        const other = this.node(ed[d.end === "from" ? "to" : "from"].node)!;
+        const n = this.nodeAt(p, 0, other.id) ?? this.node(d.node)!;
+        ed[d.end] = this.endAt(n, p, other, d.end === "from" ? "to" : "from", ed, !e.altKey);
         break;
       }
       case "resize": {
@@ -496,7 +532,7 @@ export class Editor {
     if (this.svg.hasPointerCapture(e.pointerId)) this.svg.releasePointerCapture(e.pointerId);
     if (!d) return;
 
-    if (d.type === "move" || d.type === "resize" || d.type === "bend" || d.type === "label") {
+    if (d.type === "move" || d.type === "resize" || d.type === "bend" || d.type === "label" || d.type === "end") {
       if (d.recorded) {
         if (d.type === "bend") this.settleBends(d.id);
         this.history.dropLast(this.doc);
@@ -506,8 +542,8 @@ export class Editor {
     } else if (d.type === "connect") {
       const moved = Math.hypot(e.clientX - d.startScreen.x, e.clientY - d.startScreen.y);
       if (moved < 6) this.addConnected(d.from, d.side);
-      else if (d.target) this.connect(d.from, d.target);
-      else if (moved > 30) this.addConnectedAt(d.from, d.cur);
+      else if (d.target) this.connect(d.from, d.side, d.target, d.cur, d.snap);
+      else if (moved > 30) this.addConnectedAt(d.from, d.side, d.cur);
     } else if (d.type === "pan") {
       this.onChange();
     }
@@ -534,7 +570,7 @@ export class Editor {
   private doubleClick(e: MouseEvent): void {
     // The canvas is redrawn between the two clicks, so look up what is under the pointer now.
     const t = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
-    if (t.closest("[data-handle],[data-resize]")) return;
+    if (t.closest("[data-handle],[data-resize],[data-end]")) return;
     const grip = t.closest("[data-bend]");
     if (grip) {
       const edgeId = grip.getAttribute("data-edge")!;
@@ -578,6 +614,20 @@ export class Editor {
       this.spaceDown = true;
       this.svg.classList.add("panning");
       e.preventDefault();
+      return;
+    }
+    // On a Mac the system's shortcuts use Cmd. Ctrl works on the canvas too, as on Windows and Linux.
+    if (isMac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && "cxv".includes(k)) {
+      e.preventDefault();
+      this.focusCanvas();
+      if (k === "v") return this.paste(this.clipboard);
+      const part = this.selectedPart();
+      if (!part.nodes.length) return;
+      this.clipboard = part;
+      this.pasteCount = 0;
+      // Also puts it on the system clipboard, through clipboardEvent.
+      document.execCommand("copy");
+      if (k === "x") this.deleteSelection();
       return;
     }
     if (mod && k === "z") {
@@ -656,14 +706,14 @@ export class Editor {
     }
     this.change(() => {
       this.doc.nodes.push(n);
-      this.doc.edges.push(makeEdge(src.id, n.id));
+      this.doc.edges.push(makeEdge(src.id, n.id, side, OPPOSITE[side]));
     });
     this.sel = new Set([n.id]);
     this.startEditing(n.id);
   }
 
   /** Adds a shape where a connector was dropped on empty canvas, and connects it. */
-  private addConnectedAt(fromId: string, p: Pt): void {
+  private addConnectedAt(fromId: string, side: Side, p: Pt): void {
     const src = this.node(fromId);
     if (!src) return;
     const kind = src.kind === "text" ? "rect" : src.kind;
@@ -672,17 +722,33 @@ export class Editor {
     delete n.z;
     this.change(() => {
       this.doc.nodes.push(n);
-      this.doc.edges.push(makeEdge(src.id, n.id));
+      this.doc.edges.push(makeEdge(src.id, n.id, side, autoSides(src, n)[1]));
     });
     this.sel = new Set([n.id]);
     this.startEditing(n.id);
   }
 
-  private connect(a: string, b: string): void {
+  /** Connects two shapes, from the middle of a side to the place where the connector was dropped. */
+  private connect(a: string, side: Side, b: string, p: Pt, snap: boolean): void {
     if (this.doc.edges.some((e) => e.from.node === a && e.to.node === b)) return;
-    const e = makeEdge(a, b);
+    const e = makeEdge(a, b, side);
+    e.to = this.dropEnd(this.node(a)!, side, this.node(b)!, p, snap);
     this.change(() => this.doc.edges.push(e));
     this.sel = new Set([e.id]);
+  }
+
+  /** Where a new connector lands: at the edge it is dropped near, or on the side facing its start when dropped on the middle. */
+  private dropEnd(src: DiagramNode, side: Side, n: DiagramNode, p: Pt, snap: boolean): EdgeEnd {
+    const c = center(n);
+    const middle = Math.abs(p.x - c.x) < n.w * 0.3 && Math.abs(p.y - c.y) < n.h * 0.3;
+    if (middle) return { node: n.id, side: autoSides(src, n)[1] };
+    return { node: n.id, ...placeOn(n, p, snap ? [anchor(src, side)] : [], snap ? SNAP_END / this.view.z : 0) };
+  }
+
+  /** The end of a connector at the place on a shape nearest to the pointer. It snaps to the middle of a side, and level with the other end. */
+  private endAt(n: DiagramNode, p: Pt, other: DiagramNode, otherEnd: "from" | "to", e: DiagramEdge, snap: boolean): EdgeEnd {
+    const o = e[otherEnd];
+    return { node: n.id, ...placeOn(n, p, snap && o.side ? [anchor(other, o.side, o.at)] : [], snap ? SNAP_END / this.view.z : 0) };
   }
 
   deleteSelection(): void {
@@ -808,7 +874,13 @@ export class Editor {
     if (items) this.change(() => applyOrder(this.doc, items));
   }
 
-  private selectedPart(): Diagram {
+  /** What Copy and Duplicate take: the selected shapes and the connectors between them, or connectors selected on their own. */
+  private selectedPart(): Clip {
+    const alone = this.doc.edges.filter((e) => this.sel.has(e.id));
+    if (alone.length && !this.doc.nodes.some((n) => this.sel.has(n.id))) {
+      const ends = new Set(alone.flatMap((e) => [e.from.node, e.to.node]));
+      return { ...cloneDiagram({ nodes: this.doc.nodes.filter((n) => ends.has(n.id)), edges: alone }), connectorsOnly: true };
+    }
     const nodes = this.doc.nodes.filter((n) => this.sel.has(n.id));
     const ids = new Set(nodes.map((n) => n.id));
     const edges = this.doc.edges.filter((e) => ids.has(e.from.node) && ids.has(e.to.node));
@@ -843,14 +915,20 @@ export class Editor {
     if (this.editing || e.target !== this.catcher) return;
     e.preventDefault();
     const text = e.clipboardData?.getData("text/plain") ?? "";
-    let part: Diagram | null = null;
+    let part: Clip | null = null;
     try {
-      const data = JSON.parse(text) as { format?: string };
-      if (data.format === CLIPBOARD_FORMAT) part = parse(JSON.stringify({ ...data, format: "novara", version: 1 }));
+      const data = JSON.parse(text) as { format?: string; connectorsOnly?: unknown };
+      if (data.format === CLIPBOARD_FORMAT) {
+        part = parse(JSON.stringify({ ...data, format: "novara", version: 1 }));
+        if (data.connectorsOnly === true) part.connectorsOnly = true;
+      }
     } catch {
       part = null;
     }
-    if (!part && this.clipboard) part = this.clipboard;
+    this.paste(part ?? this.clipboard);
+  }
+
+  private paste(part: Clip | null): void {
     if (!part || !part.nodes.length) return;
     // Pasting the same shapes again places each copy a little further along.
     this.pasteCount = this.clipboard && sameShapes(part, this.clipboard) ? this.pasteCount + 1 : 1;
@@ -876,7 +954,8 @@ export class Editor {
   }
 
   /** Inserts a copy of some shapes and the connectors between them, with new ids, shifted by an offset. */
-  private insertCopy(part: Diagram, offset: number): void {
+  private insertCopy(part: Clip, offset: number): void {
+    if (part.connectorsOnly) return this.insertConnectors(part.edges, offset);
     const map = new Map<string, string>();
     const groups = new Map<string, string>();
     const nodes = part.nodes.map((n) => {
@@ -898,6 +977,7 @@ export class Editor {
       to: { ...e.to, node: map.get(e.to.node)! },
       ...(e.points ? { points: shift(e.points, offset, offset) } : {}),
     }));
+    pinEnds(edges, nodes);
     this.change(() => {
       // Copies go on top. If their own order was changed, they keep it among themselves.
       const order = [...nodes, ...edges].some((i) => i.z !== undefined) ? [...paintOrder(this.doc), ...paintOrder({ nodes, edges })] : null;
@@ -906,6 +986,31 @@ export class Editor {
       if (order) applyOrder(this.doc, order);
     });
     this.sel = new Set(nodes.map((n) => n.id));
+    this.render();
+    this.onChange();
+  }
+
+  /** Inserts copies of connectors between the same shapes, moved along the sides so they do not cover the originals. */
+  private insertConnectors(edges: DiagramEdge[], offset: number): void {
+    const byId = this.byId();
+    const along = (end: EdgeEnd): EdgeEnd => {
+      const n = byId.get(end.node)!;
+      const length = end.side === "left" || end.side === "right" ? n.h : n.w;
+      // Past the end of the side, it starts again from the beginning.
+      const at = 0.04 + (((end.at ?? 0.5) - 0.04 + offset / length) % 0.92);
+      return { ...end, at: Math.round(at * 1000) / 1000 };
+    };
+    const copies = edges
+      .filter((e) => byId.has(e.from.node) && byId.has(e.to.node))
+      .map((e) => ({ ...e, id: newId("e"), from: along(e.from), to: along(e.to), ...(e.points ? { points: shift(e.points, offset, offset) } : {}) }));
+    if (!copies.length) return;
+    pinEnds(copies, this.doc.nodes);
+    this.change(() => {
+      const order = copies.some((e) => e.z !== undefined) ? [...paintOrder(this.doc), ...paintOrder({ nodes: [], edges: copies })] : null;
+      this.doc.edges.push(...copies);
+      if (order) applyOrder(this.doc, order);
+    });
+    this.sel = new Set(copies.map((e) => e.id));
     this.render();
     this.onChange();
   }
@@ -1197,7 +1302,7 @@ export class Editor {
     }
 
     const line = this.sel.size === 1 ? this.edge([...this.sel][0]) : undefined;
-    if (line && !this.editing && (!this.drag || this.drag.type === "bend")) out += this.bendHandles(line, byId);
+    if (line && !this.editing && (!this.drag || this.drag.type === "bend" || this.drag.type === "end")) out += this.bendHandles(line, byId);
 
     // + handles on the hovered shape, for adding a connected shape or dragging out a connector.
     const handleNode = !this.drag && !this.editing && this.hover ? byId.get(this.hover) : undefined;
@@ -1225,7 +1330,8 @@ export class Editor {
         const start = anchor(src, d.side);
         let end = d.cur;
         if (tgt) {
-          end = anchor(tgt, nearestSide(tgt, d.cur));
+          const to = this.dropEnd(src, d.side, tgt, d.cur, d.snap);
+          end = anchor(tgt, to.side!, to.at);
           const pad = 5 / z;
           out += `<rect x="${f(tgt.x - pad)}" y="${f(tgt.y - pad)}" width="${f(tgt.w + pad * 2)}" height="${f(tgt.h + pad * 2)}" rx="${f(14 / z)}" fill="none" stroke="${ACCENT}" stroke-width="${f(sw * 1.4)}"/>`;
         }
@@ -1247,8 +1353,8 @@ export class Editor {
   }
 
   /**
-   * Handles for bending the selected connector: filled dots on the bends, and a small bar on each
-   * run or span that can be dragged to move it or add a bend.
+   * Handles for the selected connector: rings on its ends, filled dots on the bends, and a small bar on
+   * each run or span that can be dragged to move it or add a bend.
    */
   private bendHandles(e: DiagramEdge, byId: Map<string, DiagramNode>): string {
     const g = edgeGeom(e, byId);
@@ -1276,6 +1382,11 @@ export class Editor {
       out +=
         `<g class="bend ${cls}" ${attrs("run", i)}><circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(10 / z)}" fill="transparent"/>` +
         `<rect x="${f(p.x - w / 2)}" y="${f(p.y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="${f(Math.min(w, h) / 2)}" fill="#fff" stroke="${ACCENT}" stroke-width="${f(1.5 / z)}"/></g>`;
+    }
+    for (const [end, p] of [["from", g.start], ["to", g.end]] as const) {
+      out +=
+        `<g class="end" data-end="${end}" data-edge="${e.id}"><circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(11 / z)}" fill="transparent"/>` +
+        `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(5.5 / z)}" fill="#fff" stroke="${ACCENT}" stroke-width="${f(2 / z)}"/></g>`;
     }
     for (let i = 1; i < g.route.length - 1; i++) {
       const p = g.route[i];
@@ -1576,8 +1687,12 @@ function edgeBar(edges: DiagramEdge[], theme: Theme, menu: CtxMenu | null): stri
 
 const CLIPBOARD_FORMAT = "novara-clipboard";
 
+/** Copied shapes and connectors. With connectorsOnly, the nodes are only the shapes at the ends and are not pasted. */
+type Clip = Diagram & { connectorsOnly?: boolean };
+
 function sameShapes(a: Diagram, b: Diagram): boolean {
-  return a.nodes.length === b.nodes.length && a.nodes.every((n, i) => n.id === b.nodes[i].id);
+  const ids = (d: Diagram) => [...d.nodes, ...d.edges].map((i) => i.id).join();
+  return ids(a) === ids(b);
 }
 
 function shift(pts: Pt[], dx: number, dy: number): Pt[] {

@@ -2,7 +2,7 @@
 // so an exported diagram looks the same as it does on screen.
 
 import { boundsOf, edgeGeometry, intersects, lineCrossesBox, linesCross, resolveSides, shapePath, sideTowards, textCenter, textWidth, f, type Box, type EdgeGeometry } from "./geometry";
-import type { ColorKey, Diagram, DiagramEdge, EdgeColor, DiagramNode, FillStyle, LineStyle } from "./model";
+import type { ColorKey, Diagram, DiagramEdge, EdgeColor, DiagramNode, FillStyle, LineStyle, Side } from "./model";
 import { paintOrder, type Item } from "./order";
 import type { Theme } from "./palette";
 import { esc, FONT_FAMILY, FONT_SIZE, FONT_WEIGHT, LABEL_SIZE, LINE_HEIGHT, textWidthOf, wrapText } from "./text";
@@ -108,17 +108,33 @@ function textMarkup(text: string, cx: number, cy: number, maxW: number, color: s
   );
 }
 
+/** The sides a connector is attached to. An end without a fixed side gets the one that suits the shapes and bends. */
+function edgeSides(e: DiagramEdge, a: DiagramNode, b: DiagramNode): [Side, Side] {
+  let [sa, sb] = resolveSides(a, e.from.side, b, e.to.side);
+  const p = e.points ?? [];
+  if (p.length) {
+    if (!e.from.side) sa = sideTowards(a, sa, e.style, p[0], p[1]);
+    if (!e.to.side) sb = sideTowards(b, sb, e.style, p[p.length - 1], p[p.length - 2]);
+  }
+  return [sa, sb];
+}
+
+/** Fixes every connector end that has no side to where it is drawn now, so it only moves when the user moves it. */
+export function pinEnds(edges: DiagramEdge[], nodes: DiagramNode[]): void {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const e of edges) {
+    const a = byId.get(e.from.node);
+    const b = byId.get(e.to.node);
+    if (a && b) [e.from.side, e.to.side] = edgeSides(e, a, b);
+  }
+}
+
 export function edgeGeom(e: DiagramEdge, byId: Map<string, DiagramNode>): EdgeGeometry | null {
   const a = byId.get(e.from.node);
   const b = byId.get(e.to.node);
   if (!a || !b) return null;
-  let [sa, sb] = resolveSides(a, e.from.side, b, e.to.side);
-  const points = e.points ?? [];
-  if (points.length && e.style !== "elbow") {
-    if (!e.from.side) sa = sideTowards(a, sa, points[0]);
-    if (!e.to.side) sb = sideTowards(b, sb, points[points.length - 1]);
-  }
-  return edgeGeometry(a, sa, b, sb, e.style, points, e.labelAt);
+  const [sa, sb] = edgeSides(e, a, b);
+  return edgeGeometry(a, sa, b, sb, e.style, e.points, e.labelAt, e.from.at, e.to.at);
 }
 
 const LABEL_WIDTH = 180;

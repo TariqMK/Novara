@@ -214,15 +214,77 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
   drag(editor, arrow().id, ".edge-label", -25, 0);
   const slid = arrow().labelAt ?? 0.5;
   r.check("Dragging a label slides it along the line", slid < 0.45 && !arrow().points, String(slid));
+
+  // 8. Connector ends stay put when shapes move, and move only when the user drags them.
+  editor.load(sample());
+  const [start, ready, ship] = editor.doc.nodes;
+  const startOf = () => JSON.stringify(arrow().from);
+  const fixed = startOf();
+  drag(editor, ship.id, "path", -420, -260);
+  r.check("Moving the destination leaves the start of an arrow alone", startOf() === fixed && arrow().from.side === "right" && arrow().to.side === "left", startOf());
+  editor.undo();
+  const selectArrow = () => (editor.sel = new Set([arrow().id]));
+  selectArrow();
+  dragPart(editor, '[data-end="from"]', -90, -38);
+  r.check("The start of an arrow can be dragged around its shape", arrow().from.node === ready.id && startOf() !== fixed && !!arrow().from.at, startOf());
+  selectArrow();
+  const box = document.querySelector(`svg.canvas [data-id="${start.id}"] path`)!.getBoundingClientRect();
+  const end = endHandle("from");
+  dragPart(editor, '[data-end="from"]', box.right - 4 - end.x, box.y + box.height / 2 - end.y);
+  r.check("The start of an arrow can be moved to another shape", arrow().from.node === start.id && arrow().from.side === "right", startOf());
+  editor.undo();
+  editor.undo();
+  r.check("Undo puts the start back", startOf() === fixed, startOf());
+
+  // 9. Copy and paste after a click, for a shape and for a connector on its own.
+  editor.load(sample());
+  const clip = (type: "copy" | "cut" | "paste", data: DataTransfer) =>
+    (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+  const count = () => `${editor.doc.nodes.length},${editor.doc.edges.length}`;
+  const [nodes, edges] = [editor.doc.nodes.length, editor.doc.edges.length];
+  const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  document.querySelector("svg.canvas")!.dispatchEvent(press);
+  r.check("A click on the canvas keeps the keyboard there", press.defaultPrevented);
+  for (const [what, id, added, left] of [
+    ["shape", editor.doc.nodes[0].id, `${nodes + 1},${edges}`, ""],
+    ["connector", arrow().id, `${nodes},${edges + 1}`, `${nodes},${edges - 1}`],
+  ]) {
+    editor.renderNow();
+    (document.activeElement as HTMLElement | null)?.blur();
+    dragPart(editor, what === "shape" ? `[data-id="${id}"] path` : `[data-id="${id}"] .edge-hit`, 0, 0);
+    const data = new DataTransfer();
+    clip("copy", data);
+    clip("paste", data);
+    r.check(`Copy and paste a ${what} after a click`, count() === added && !editor.sel.has(id), count());
+    editor.undo();
+    if (!left) continue;
+    editor.sel = new Set([id]);
+    clip("cut", data);
+    r.check(`Cut a ${what}`, count() === left, count());
+    clip("paste", data);
+    r.check(`Paste a ${what} that was cut`, count() === `${nodes},${edges}`, count());
+  }
+
+  /** The middle of an end handle of the selected connector, on screen. */
+  function endHandle(which: "from" | "to"): { x: number; y: number } {
+    editor.renderNow();
+    const b = document.querySelector(`svg.canvas [data-end="${which}"]`)!.getBoundingClientRect();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }
 }
 
 /** Drags the middle of a part of a connector by (dx, dy) pixels with pointer events, as the mouse would. */
 function drag(editor: Editor, id: string, part: string, dx: number, dy: number): void {
+  dragPart(editor, `[data-id="${id}"] ${part}`, dx, dy);
+}
+
+/** Drags the middle of whatever matches a selector on the canvas by (dx, dy) pixels. */
+function dragPart(editor: Editor, selector: string, dx: number, dy: number): void {
   editor.renderNow();
   const canvas = document.querySelector<SVGSVGElement>("svg.canvas")!;
   // Made-up pointer events have no real pointer for the canvas to capture.
   canvas.setPointerCapture = () => {};
-  const el = canvas.querySelector(`[data-id="${id}"] ${part}`)!;
+  const el = canvas.querySelector(selector)!;
   const b = el.getBoundingClientRect();
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;

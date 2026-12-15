@@ -7,6 +7,7 @@ import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { runChecks } from "./checks";
 import { showDialog } from "./dialog";
 import { Editor, SHAPE_LABELS, shapeIcon, type Tool } from "./editor";
+import { exportImage } from "./image";
 import { emptyDiagram, FormatError, parse, serialize, type ShapeKind } from "./model";
 import { LIGHT } from "./palette";
 import {
@@ -20,6 +21,7 @@ import {
   readTextFile,
   thirdPartyLicenses,
   viewLogs,
+  writeBinaryFile,
   writeTextFile,
   windowReady,
   type AppInfo,
@@ -159,17 +161,38 @@ async function saveDiagram(saveAs = false): Promise<boolean> {
   }
 }
 
+const EXPORT_FORMATS = {
+  png: { name: "PNG image", extensions: ["png"] },
+  jpg: { name: "JPG image", extensions: ["jpg", "jpeg"] },
+  svg: { name: "SVG image", extensions: ["svg"] },
+};
+
 async function exportDiagram(): Promise<void> {
   editor.finishEditing();
   if (!editor.doc.nodes.length) {
     toast("Add a shape before you export.");
     return;
   }
-  const picked = await save({ defaultPath: `${fileName()}.svg`, filters: [{ name: "SVG image", extensions: ["svg"] }] });
+  const choice = await showDialog({
+    title: "Export diagram",
+    detail: "PNG and JPG suit documents, slides and chat. SVG stays sharp at any size.",
+    buttons: [
+      { label: "Cancel", value: "close" },
+      { label: "SVG", value: "svg" },
+      { label: "JPG", value: "jpg" },
+      { label: "PNG", value: "png", primary: true },
+    ],
+  });
+  editor.focusCanvas();
+  if (choice === "close") return;
+  const format = choice as keyof typeof EXPORT_FORMATS;
+  const picked = await save({ defaultPath: `${fileName()}.${format}`, filters: [EXPORT_FORMATS[format]] });
   if (!picked) return;
   try {
-    await writeTextFile(picked, exportSvg(editor.doc, LIGHT));
-    logInfo("export", `Exported SVG ${baseName(picked)}: ${editor.doc.nodes.length} shapes`);
+    toast("Exporting…");
+    if (format === "svg") await writeTextFile(picked, exportSvg(editor.doc, LIGHT));
+    else await writeBinaryFile(picked, await exportImage(editor.doc, LIGHT, format));
+    logInfo("export", `Exported ${format.toUpperCase()} ${baseName(picked)}: ${editor.doc.nodes.length} shapes`);
     toast(`Exported "${baseName(picked)}"`);
   } catch (err) {
     await message(String(err), { title: "Could not export the diagram", kind: "error" });
@@ -285,9 +308,11 @@ $("btn-zoom-in").addEventListener("click", () => editor.zoomAt(1.2));
 $("btn-zoom-out").addEventListener("click", () => editor.zoomAt(1 / 1.2));
 $("btn-zoom-reset").addEventListener("click", () => editor.setZoom(1));
 $("btn-fit").addEventListener("click", () => editor.fit());
-// After a click on a top bar button, give the keyboard back to the canvas.
+// After a click on a top bar button, give the keyboard back to the canvas, unless the button opened a dialog.
 document.querySelectorAll(".topbar .btn, .toolbar, .zoom-ctl, .history-ctl").forEach((el) =>
-  el.addEventListener("click", () => editor.focusCanvas()),
+  el.addEventListener("click", () => {
+    if (!document.querySelector(".modal-backdrop")) editor.focusCanvas();
+  }),
 );
 
 /** True when a text box (shape text, a dialog field) has the keyboard. */

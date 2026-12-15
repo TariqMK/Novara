@@ -2,9 +2,10 @@
 // works, --e2e drives the main features on copies of sample files in a work folder.
 
 import type { Editor } from "./editor";
+import { exportImage } from "./image";
 import { emptyDiagram, FormatError, makeEdge, makeNode, parse, serialize, type Diagram } from "./model";
 import { LIGHT } from "./palette";
-import { appInfo, finishCheck, readTextFile, thirdPartyLicenses, writeTextFile, type AppInfo } from "./platform";
+import { appInfo, finishCheck, readTextFile, thirdPartyLicenses, writeBinaryFile, writeTextFile, type AppInfo } from "./platform";
 import { exportSvg } from "./render";
 import { wrapText } from "./text";
 
@@ -82,6 +83,13 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
   r.check("Open sample.json", editor.doc.nodes.length === 3 && editor.doc.edges.length === 2, `${editor.doc.nodes.length} shapes`);
   r.check("Sample shapes are drawn", (editor.canvasMarkup.match(/class="node"/g) ?? []).length === 3);
 
+  // Web views differ in how they centre SVG text, so measure where each shape's text really lands.
+  const off = editor.doc.nodes.map((n) => {
+    const b = document.querySelector<SVGTextElement>(`svg.canvas [data-id="${n.id}"] text`)!.getBBox();
+    return Math.abs(b.y + b.height / 2 - (n.y + n.h / 2));
+  });
+  r.check("Text sits in the middle of its shape", Math.max(...off) < 2.5, `off by ${off.map((o) => o.toFixed(1)).join(", ")} px`);
+
   // 2. Edit: duplicate everything, undo, redo, undo again, then recolour.
   editor.selectAll();
   editor.duplicate();
@@ -136,10 +144,17 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
   const back = parse(await readTextFile(at("saved.json")));
   r.check("Saved file reads back the same", serialize(back) === serialize(editor.doc) && back.edges.some((e) => e.points?.length === 2 && e.labelAt === 0.25));
 
-  // 4. Export an SVG image.
+  // 4. Export SVG, PNG and JPG images. The check script looks inside the PNG and JPG files.
   await writeTextFile(at("export.svg"), exportSvg(editor.doc, LIGHT));
   const svgText = await readTextFile(at("export.svg"));
   r.check("SVG export is written", svgText.includes("<svg") && svgText.includes("<pattern"));
+
+  for (const format of ["png", "jpg"] as const) {
+    await r.step(`${format.toUpperCase()} export is written`, async () => {
+      await writeBinaryFile(at(`export.${format}`), await exportImage(editor.doc, LIGHT, format));
+      return true;
+    });
+  }
 
   // 5. A broken file is refused and the open diagram stays as it was.
   let refused = false;

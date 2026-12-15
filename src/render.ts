@@ -86,11 +86,12 @@ function textMarkup(text: string, cx: number, cy: number, maxW: number, color: s
   const lines = wrapText(text, maxW, size);
   const lh = size === FONT_SIZE ? LINE_HEIGHT : Math.round(size * 1.35);
   const top = cy - ((lines.length - 1) * lh) / 2;
+  // WebKit does not pass dominant-baseline down from <text>, so each line sets its own.
   const spans = lines
-    .map((l, i) => `<tspan x="${f(cx)}" y="${f(top + i * lh)}">${esc(l) || " "}</tspan>`)
+    .map((l, i) => `<tspan x="${f(cx)}" y="${f(top + i * lh)}" dominant-baseline="central">${esc(l) || " "}</tspan>`)
     .join("");
   return (
-    `<text text-anchor="middle" dominant-baseline="central" font-family='${FONT_FAMILY}' font-size="${size}" ` +
+    `<text text-anchor="middle" font-family='${FONT_FAMILY}' font-size="${size}" ` +
     `font-weight="${FONT_WEIGHT}" fill="${color}"` +
     (halo ? ` stroke="${halo}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"` : "") +
     `>${spans}</text>`
@@ -182,17 +183,26 @@ export function edgeMarkup(e: DiagramEdge, byId: Map<string, DiagramNode>, theme
   );
 }
 
-/** A complete standalone SVG file of the diagram, cropped to its content with a margin. */
-export function exportSvg(d: Diagram, theme: Theme): string {
+/** The area an exported image covers: the diagram's content with a margin. */
+function exportArea(d: Diagram): Box {
   const b = diagramBounds(d) ?? { x: 0, y: 0, w: 200, h: 120 };
   const pad = 40;
-  const x = b.x - pad;
-  const y = b.y - pad;
-  const w = b.w + pad * 2;
-  const h = b.h + pad * 2;
+  return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+}
+
+/** The size of an exported diagram, before any scaling. */
+export function diagramSize(d: Diagram): { w: number; h: number } {
+  const { w, h } = exportArea(d);
+  return { w, h };
+}
+
+/** A complete standalone SVG file of the diagram, cropped to its content with a margin. Its size can be set. */
+export function exportSvg(d: Diagram, theme: Theme, size?: { w: number; h: number }): string {
+  const { x, y, w, h } = exportArea(d);
+  const out = size ?? { w, h };
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" width="${f(w)}" height="${f(h)}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" width="${f(out.w)}" height="${f(out.h)}">` +
     `${defs(theme, undefined, d.nodes)}<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${theme.canvas}"/>` +
     `<g>${itemsMarkup(d, theme)}</g></svg>\n`
   );

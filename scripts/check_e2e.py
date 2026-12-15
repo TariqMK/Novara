@@ -1,5 +1,5 @@
 """End-to-end check of a built Novara: opens a sample diagram, edits it (duplicate, undo, redo, colour),
-saves it under a new name, exports an SVG, refuses a broken file and a save to a missing folder,
+saves it under a new name, exports SVG, PNG and JPG images, refuses a broken file and a save to a missing folder,
 and keeps a log file, all on copies of made-up sample files.
 
 It starts the app with --e2e, which drives the real window and the real file commands the buttons use,
@@ -14,7 +14,7 @@ Usage:
   Leave out --work to use a new temporary folder.
 """
 # Based on the template from the tariq-project-standards skill (assets/check_e2e.py).
-import argparse, hashlib, json, os, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 # --- Novara details ----------------------------------------------------------------------------------
@@ -108,6 +108,16 @@ except (OSError, ValueError, KeyError) as e:
 svg = work / 'export.svg'
 svg_text = svg.read_text(encoding='utf-8') if svg.exists() else ''
 check('SVG export is an SVG image with the shape text', svg_text.lstrip().startswith('<?xml') and '<svg' in svg_text and 'Pack and ship' in svg_text)
+
+svg_size = re.search(r'<svg [^>]*width="([\d.]+)" height="([\d.]+)"', svg_text)
+want = tuple(int(float(n) * 2) for n in svg_size.groups()) if svg_size else None
+png = (work / 'export.png').read_bytes() if (work / 'export.png').exists() else b''
+png_size = struct.unpack('>II', png[16:24]) if png.startswith(b'\x89PNG\r\n\x1a\n') else None
+# Within a pixel, because the SVG's written size is rounded.
+check('PNG export is a PNG image at twice the diagram size',
+      bool(png_size and want) and all(abs(a - b) <= 1 for a, b in zip(png_size, want)), f'{png_size}, expected {want}')
+jpg = (work / 'export.jpg').read_bytes() if (work / 'export.jpg').exists() else b''
+check('JPG export is a complete JPG image', jpg.startswith(b'\xff\xd8\xff') and jpg.endswith(b'\xff\xd9') and len(jpg) > 5000, f'{len(jpg)} bytes')
 
 leftovers = [p.name for p in work.rglob('*.novara-tmp')]
 check('No half-written temporary files are left', not leftovers, ', '.join(leftovers))

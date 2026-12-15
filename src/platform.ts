@@ -63,6 +63,11 @@ export function writeTextFile(path: string, contents: string): Promise<void> {
   return invoke("write_text_file", { path, contents });
 }
 
+/** Writes a file from base64 data, for images. */
+export function writeBinaryFile(path: string, base64: string): Promise<void> {
+  return invoke("write_binary_file", { path, base64 });
+}
+
 /** Tells the shell the page has loaded, with the free screen area, so it can size and show the window. */
 export function windowReady(): Promise<void> {
   return invoke("window_ready", { screenW: screen.availWidth, screenH: screen.availHeight });

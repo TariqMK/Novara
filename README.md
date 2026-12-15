@@ -52,7 +52,7 @@ Each diagram is one plain text file (JSON) that you save where you like. Any tex
 
 ### Export as an image
 
-**Export SVG** saves the diagram as an SVG image, which stays sharp at any size and opens in browsers, design apps and documents.
+**Export…** saves the diagram as a PNG, JPG or SVG image. PNG and JPG suit documents, slides and chat, and are made at twice the diagram's size so text stays sharp. SVG stays sharp at any size and opens in browsers and design apps.
 
 ## Privacy
 
@@ -180,7 +180,7 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 
 1. Select **Save** to save the diagram as a `.json` file.
 2. Select **Open…** to open a saved diagram.
-3. Select **Export SVG** to save an image of the diagram.
+3. Select **Export…** to save an image of the diagram. Select **PNG**, **JPG** or **SVG**, then choose where to save it.
 
 A dot next to the file name shows unsaved changes. Novara asks before it closes or opens another diagram over unsaved changes.
 
@@ -250,6 +250,7 @@ Novara is a [Tauri](https://tauri.app) app. The window is a TypeScript web page 
 | Diagram model and file format | `src/model.ts` |
 | Shapes, connector routing, snapping | `src/geometry.ts` |
 | Drawing (canvas and SVG export) | `src/render.ts` |
+| PNG and JPG export | `src/image.ts` |
 | Editing | `src/editor.ts` |
 | Window start-up, menus, Settings | `src/main.ts` |
 | Update check | `src/updates.ts` |

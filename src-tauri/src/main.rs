@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -168,14 +169,29 @@ fn read_text_file(path: String) -> Result<String, String> {
     }
 }
 
-/// Writes a text file the user chose in a Save dialog. Writes to a temporary file first and
-/// then renames it into place, so a failed write never leaves a half-written file.
+/// Writes a text file the user chose in a Save dialog.
 #[tauri::command]
 fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    write_file(&path, contents.as_bytes())
+}
+
+/// Writes an image the user chose in a Save dialog. The window sends its bytes in base64.
+#[tauri::command]
+fn write_binary_file(path: String, base64: String) -> Result<(), String> {
+    let bytes = STANDARD.decode(base64).map_err(|e| {
+        applog::error("file", &format!("Could not write {path}: bad image data ({e})"));
+        "Could not save the file. The image data is damaged.".to_string()
+    })?;
+    write_file(&path, &bytes)
+}
+
+/// Writes to a temporary file first and then renames it into place, so a failed write
+/// never leaves a half-written file.
+fn write_file(path: &str, contents: &[u8]) -> Result<(), String> {
     let started = Instant::now();
-    let target = PathBuf::from(&path);
+    let target = PathBuf::from(path);
     let tmp = target.with_extension("novara-tmp");
-    let result = fs::write(&tmp, &contents).and_then(|_| fs::rename(&tmp, &target));
+    let result = fs::write(&tmp, contents).and_then(|_| fs::rename(&tmp, &target));
     match result {
         Ok(()) => {
             applog::info("file", &format!("Wrote {path} ({} bytes) in {} ms", contents.len(), started.elapsed().as_millis()));
@@ -404,7 +420,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
             &item("save", "Save", Some("CmdOrCtrl+S"))?,
             &item("save-as", "Save As…", Some("CmdOrCtrl+Shift+S"))?,
             &sep()?,
-            &item("export", "Export SVG…", Some("CmdOrCtrl+Shift+E"))?,
+            &item("export", "Export…", Some("CmdOrCtrl+Shift+E"))?,
             &sep()?,
             &PredefinedMenuItem::close_window(app, None)?,
         ],
@@ -530,6 +546,7 @@ fn main() {
             log_line,
             read_text_file,
             write_text_file,
+            write_binary_file,
             view_logs,
             open_github,
             third_party_licenses,

@@ -23,11 +23,21 @@
     return `M${f(x + r)} ${f(y)} H${f(x + w - r)} A${f(r)} ${f(r)} 0 0 1 ${f(x + w)} ${f(y + r)} V${f(y + h - r)} A${f(r)} ${f(r)} 0 0 1 ${f(x + w - r)} ${f(y + h)} H${f(x + r)} A${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y + h - r)} V${f(y + r)} A${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)} Z`;
   }
 
+  /** Height of half the ellipse at each end of a cylinder. */
+  const cap = (n) => Math.min(n.h * 0.16, n.w * 0.16, 16);
+
   function shapePath(n) {
     const { x, y, w, h } = n;
     if (n.kind === "diamond") return `M${f(x + w / 2)} ${f(y)} L${f(x + w)} ${f(y + h / 2)} L${f(x + w / 2)} ${f(y + h)} L${f(x)} ${f(y + h / 2)} Z`;
     if (n.kind === "ellipse") return `M${f(x)} ${f(y + h / 2)} A${f(w / 2)} ${f(h / 2)} 0 1 0 ${f(x + w)} ${f(y + h / 2)} A${f(w / 2)} ${f(h / 2)} 0 1 0 ${f(x)} ${f(y + h / 2)} Z`;
     if (n.kind === "pill") return roundRect(x, y, w, h, h / 2);
+    const s = Math.min(h * 0.35, w * 0.25);
+    if (n.kind === "hexagon") return `M${f(x + s)} ${f(y)} H${f(x + w - s)} L${f(x + w)} ${f(y + h / 2)} L${f(x + w - s)} ${f(y + h)} H${f(x + s)} L${f(x)} ${f(y + h / 2)} Z`;
+    if (n.kind === "parallelogram") return `M${f(x + s)} ${f(y)} H${f(x + w)} L${f(x + w - s)} ${f(y + h)} H${f(x)} Z`;
+    if (n.kind === "cylinder") {
+      const r = cap(n), arc = `A${f(w / 2)} ${f(r)} 0 0 1`;
+      return `M${f(x)} ${f(y + r)} ${arc} ${f(x + w)} ${f(y + r)} V${f(y + h - r)} ${arc} ${f(x)} ${f(y + h - r)} Z M${f(x + w)} ${f(y + r)} ${arc} ${f(x)} ${f(y + r)}`;
+    }
     return roundRect(x, y, w, h, Math.min(12, h / 2, w / 2));
   }
 
@@ -95,7 +105,7 @@
 
   function setText(t, n, lines) {
     t.textContent = "";
-    const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    const cx = n.x + n.w / 2, cy = n.y + n.h / 2 + (n.kind === "cylinder" ? cap(n) : 0);
     lines.forEach((line, i) => {
       const s = el("tspan", { x: f(cx), y: f(cy + (i - (lines.length - 1) / 2) * LINE), "dominant-baseline": "central" }, t);
       s.textContent = line;
@@ -104,7 +114,7 @@
 
   function drawNode(s, n) {
     const g = el("g", {}, s.nodes);
-    const body = el("path", { "stroke-width": "1.5", filter: `url(#${s.id}-sh)` }, g);
+    const body = el("path", { "stroke-width": "1.5", "stroke-linejoin": "round", filter: `url(#${s.id}-sh)` }, g);
     const text = el("text", { "text-anchor": "middle", class: "node-text" }, g);
     const api = {
       n, g, body, text, lines: n.lines,
@@ -350,14 +360,16 @@
   function styleScene() {
     const s = setup($("demo-style"), "dy");
     const COLORS = ["paper", "coral", "amber", "mint", "sky", "lilac", "rose", "ink"];
-    const KINDS = ["rect", "pill", "ellipse", "diamond"];
+    // Each shape the demo shows, with its icon in the bar.
     const ICONS = {
       rect: `<rect x="3" y="6" width="18" height="12" rx="3"/>`,
+      hexagon: `<path d="M7 5 H17 L21.5 12 L17 19 H7 L2.5 12 Z"/>`,
+      cylinder: `<path d="M5 6.5 A7 3 0 0 1 19 6.5 V17.5 A7 3 0 0 1 5 17.5 Z M19 6.5 A7 3 0 0 1 5 6.5"/>`,
+      diamond: `<path d="M12 3 L21 12 L12 21 L3 12 Z"/>`,
+      parallelogram: `<path d="M7.5 6 H22 L16.5 18 H2 Z"/>`,
       pill: `<rect x="2" y="7" width="20" height="10" rx="5"/>`,
-      ellipse: `<ellipse cx="12" cy="12" rx="9" ry="7"/>`,
-      diamond: `<path d="M12 3 L21 12 L12 21 L3 12 Z" stroke-linejoin="round"/>`,
-      text: `<path d="M6 7 V5 H18 V7 M12 5 V19 M9 19 H15" stroke-linecap="round" stroke-linejoin="round"/>`,
     };
+    const KINDS = Object.keys(ICONS);
     const N = { kind: "rect", x: 132, y: 132, w: 176, h: 84, color: "paper", lines: ["Approve refund"] };
     const node = drawNode(s, N);
 
@@ -366,12 +378,17 @@
     const ring = el("circle", { r: "12.5", cy: "52", fill: "none", style: "stroke:var(--accent)", "stroke-width": "1.75" }, bar);
     COLORS.forEach((c, i) => el("circle", { cx: f(58 + i * 26), cy: "52", r: "8.5", style: `fill:var(--${c}-f);stroke:var(--${c}-s)`, "stroke-width": "1.5" }, bar));
     el("rect", { x: "256", y: "40", width: "1", height: "24", style: "fill:var(--line)" }, bar);
-    const kindBg = el("rect", { y: "38", width: "28", height: "28", rx: "7", style: "fill:var(--accent-soft)" }, bar);
-    const kindIcons = ["rect", "pill", "diamond", "ellipse", "text"].map((k, j) => {
-      const g = el("g", { transform: `translate(${266 + j * 27} 42) scale(${20 / 24})`, fill: "none", "stroke-width": "1.9", style: "stroke:var(--text)" }, bar);
-      g.innerHTML = ICONS[k];
-      return { k, g, x: 266 + j * 27 };
-    });
+    // Shape, Fill and Border, each with a small arrow for its menu.
+    const button = (x, body) => {
+      const g = el("g", { transform: `translate(${x} 42) scale(${20 / 24})`, fill: "none", "stroke-width": "1.9", "stroke-linecap": "round", "stroke-linejoin": "round", style: "stroke:var(--text)" }, bar);
+      g.innerHTML = body;
+      el("path", { d: `M${x + 25} 51 l3 3 l3 -3`, fill: "none", "stroke-width": "1.4", "stroke-linecap": "round", "stroke-linejoin": "round", style: "stroke:var(--muted)" }, bar);
+      return g;
+    };
+    const kindIcon = button(267, ICONS.rect);
+    el("rect", { x: "307", y: "40", width: "1", height: "24", style: "fill:var(--line)" }, bar);
+    button(317, `<rect x="4" y="4" width="16" height="16" rx="3.5" style="fill:var(--text);fill-opacity:0.3"/>`);
+    button(361, `<path d="M4 12 H20"/>`);
     const outline = el("g", {}, s.over);
 
     let color = 0, kind = 0;
@@ -381,9 +398,7 @@
       node.lines = N.kind === "diamond" ? ["Approve", "refund"] : ["Approve refund"];
       node.paint();
       ring.setAttribute("cx", f(58 + color * 26));
-      const icon = kindIcons.find((i) => i.k === N.kind);
-      kindBg.setAttribute("x", f(icon.x - 4));
-      kindIcons.forEach((i) => i.g.setAttribute("style", `stroke:var(${i === icon ? "--accent" : "--text"})`));
+      kindIcon.innerHTML = ICONS[N.kind];
       outline.textContent = "";
       const pad = 5;
       el("rect", { x: f(N.x - pad), y: f(N.y - pad), width: f(N.w + pad * 2), height: f(N.h + pad * 2), rx: "14", fill: "none", style: "stroke:var(--accent)", "stroke-width": "1.5" }, outline);
@@ -393,7 +408,7 @@
     return {
       step() {
         color = (color + 1) % COLORS.length;
-        if (color === 0) kind = (kind + 1) % KINDS.length;
+        if (color % 2 === 0) kind = (kind + 1) % KINDS.length;
         paint();
       },
     };

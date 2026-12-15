@@ -29,18 +29,52 @@ export function center(b: Box): Pt {
   return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
 }
 
-export function anchor(b: Box, side: Side): Pt {
+/** A box that may be a shape, whose outline can lie inside the box. */
+export type Shape = Box & { kind?: string };
+
+/** The point in the middle of a side where connectors attach, on the shape's own outline. */
+export function anchor(b: Shape, side: Side): Pt {
+  const c = center(b);
+  const inset = sideInset(b, side);
   switch (side) {
     case "top":
-      return { x: b.x + b.w / 2, y: b.y };
+      return { x: c.x, y: b.y + inset };
     case "right":
-      return { x: b.x + b.w, y: b.y + b.h / 2 };
+      return { x: b.x + b.w - inset, y: c.y };
     case "bottom":
-      return { x: b.x + b.w / 2, y: b.y + b.h };
+      return { x: c.x, y: b.y + b.h - inset };
     case "left":
-      return { x: b.x, y: b.y + b.h / 2 };
+      return { x: b.x + inset, y: c.y };
   }
 }
+
+/** How far the outline lies inside the box at the middle of a side. */
+function sideInset(b: Shape, side: Side): number {
+  const across = side === "left" || side === "right";
+  switch (b.kind) {
+    case "triangle":
+      return across ? b.w / 4 : 0;
+    case "pentagon":
+      return across ? b.w * PENTAGON.foot * ((0.5 - PENTAGON.arm) / (1 - PENTAGON.arm)) : 0;
+    case "parallelogram":
+    case "trapezoid":
+      return across ? slant(b) / 2 : 0;
+    case "document":
+      return side === "bottom" ? wave(b) : 0;
+    default:
+      return 0;
+  }
+}
+
+// Proportions of the shapes below, shared by their outline, text area and connector points.
+/** Regular pentagon: how far down its side corners are, and how far in its bottom corners are. */
+const PENTAGON = { arm: 0.382, foot: 0.191 };
+const slant = (b: Box) => Math.min(b.h * 0.35, b.w * 0.25);
+const hexCut = (b: Box) => Math.min(b.h * 0.35, b.w * 0.25);
+/** Height of half the ellipse at each end of a cylinder. */
+const cap = (b: Box) => Math.min(b.h * 0.16, b.w * 0.16, 16);
+/** Height of the wave along the bottom of a document, above and below its middle. */
+const wave = (b: Box) => Math.min(b.h * 0.1, 12);
 
 /** Picks the sides that face each other, based on where the two boxes are. */
 export function autoSides(a: Box, b: Box): [Side, Side] {
@@ -166,7 +200,7 @@ export const CURVE_STEPS = 24;
  * Full geometry of a connector between two nodes in a given style, through the user's own
  * bends if there are any, with the label a given fraction of the way along.
  */
-export function edgeGeometry(a: Box, sa: Side, b: Box, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5): EdgeGeometry {
+export function edgeGeometry(a: Shape, sa: Side, b: Shape, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5): EdgeGeometry {
   if (style === "elbow") {
     const route = points.length ? routeBends(a, sa, b, sb, points) : routeElbow(anchor(a, sa), sa, anchor(b, sb), sb);
     return finish(roundedPath(route), route, route, labelAt);
@@ -205,7 +239,7 @@ function curveSpans(pts: Pt[], da: Pt, db: Pt): [Pt, Pt, Pt, Pt][] {
 }
 
 /** The side a connector leaves from: the given one, unless its first bend lies behind that side. */
-export function sideTowards(b: Box, side: Side, bend: Pt): Side {
+export function sideTowards(b: Shape, side: Side, bend: Pt): Side {
   const p = anchor(b, side);
   const ahead = (bend.x - p.x) * DIR[side].x + (bend.y - p.y) * DIR[side].y;
   return ahead < 0 ? nearestSide(b, bend) : side;
@@ -218,7 +252,7 @@ const MIN_RUN = 14;
  * Elbow route through the user's own bends. The bends stay where they were put; the runs that touch
  * the shapes slide with them, and leave from the other side when a bend ends up behind the shape.
  */
-function routeBends(a: Box, sa: Side, b: Box, sb: Side, points: Pt[]): Pt[] {
+function routeBends(a: Shape, sa: Side, b: Shape, sb: Side, points: Pt[]): Pt[] {
   const pts = points.map((p) => ({ ...p }));
   const n = pts.length;
   // The run between the first two bends is at right angles to the run that leaves the shape.
@@ -226,7 +260,7 @@ function routeBends(a: Box, sa: Side, b: Box, sb: Side, points: Pt[]): Pt[] {
   const aH = n > 1 ? across(pts[0], pts[1]) : DIR[sa].x !== 0;
   const bH = n > 1 ? across(pts[n - 1], pts[n - 2]) : DIR[sb].x !== 0;
 
-  const attach = (box: Box, horizontal: boolean, bend: Pt, next: Pt | undefined): Pt => {
+  const attach = (box: Shape, horizontal: boolean, bend: Pt, next: Pt | undefined): Pt => {
     const c = center(box);
     const axis = horizontal ? "x" : "y";
     const half = (horizontal ? box.w : box.h) / 2;
@@ -359,6 +393,7 @@ export function shapePath(n: Box & { kind: string }): string {
   switch (n.kind) {
     case "diamond":
       return `M${f(x + w / 2)} ${f(y)} L${f(x + w)} ${f(y + h / 2)} L${f(x + w / 2)} ${f(y + h)} L${f(x)} ${f(y + h / 2)} Z`;
+    case "circle":
     case "ellipse": {
       const rx = w / 2;
       const ry = h / 2;
@@ -366,9 +401,49 @@ export function shapePath(n: Box & { kind: string }): string {
     }
     case "pill":
       return roundRect(x, y, w, h, h / 2);
+    case "triangle":
+      return polygon([[x + w / 2, y], [x + w, y + h], [x, y + h]]);
+    case "pentagon": {
+      const arm = y + h * PENTAGON.arm;
+      const foot = w * PENTAGON.foot;
+      return polygon([[x + w / 2, y], [x + w, arm], [x + w - foot, y + h], [x + foot, y + h], [x, arm]]);
+    }
+    case "hexagon": {
+      const c = hexCut(n);
+      return polygon([[x + c, y], [x + w - c, y], [x + w, y + h / 2], [x + w - c, y + h], [x + c, y + h], [x, y + h / 2]]);
+    }
+    case "parallelogram": {
+      const s = slant(n);
+      return polygon([[x + s, y], [x + w, y], [x + w - s, y + h], [x, y + h]]);
+    }
+    case "trapezoid": {
+      const s = slant(n);
+      return polygon([[x + s, y], [x + w - s, y], [x + w, y + h], [x, y + h]]);
+    }
+    case "cylinder": {
+      const r = cap(n);
+      const arc = `A${f(w / 2)} ${f(r)} 0 0 1`;
+      // The second part is the front rim. It runs the same way round as the body, so it does not cut a hole in the fill.
+      return (
+        `M${f(x)} ${f(y + r)} ${arc} ${f(x + w)} ${f(y + r)} V${f(y + h - r)} ${arc} ${f(x)} ${f(y + h - r)} Z ` +
+        `M${f(x + w)} ${f(y + r)} ${arc} ${f(x)} ${f(y + r)}`
+      );
+    }
+    case "document": {
+      const a = wave(n);
+      const base = y + h - a;
+      return (
+        `M${f(x)} ${f(y)} H${f(x + w)} V${f(base)} Q${f(x + w * 0.75)} ${f(base - a * 2)} ${f(x + w / 2)} ${f(base)} ` +
+        `Q${f(x + w * 0.25)} ${f(base + a * 2)} ${f(x)} ${f(base)} Z`
+      );
+    }
     default:
       return roundRect(x, y, w, h, Math.min(12, h / 2, w / 2));
   }
+}
+
+function polygon(pts: [number, number][]): string {
+  return `M${pts.map(([x, y]) => `${f(x)} ${f(y)}`).join(" L")} Z`;
 }
 
 function roundRect(x: number, y: number, w: number, h: number, r: number): string {
@@ -380,11 +455,25 @@ function roundRect(x: number, y: number, w: number, h: number, r: number): strin
   );
 }
 
-/** The width available for text inside a shape (diamonds and ellipses are narrower inside). */
+/** Where the middle of a shape's text goes: the centre of the part with the most room. */
+export function textCenter(n: Shape): Pt {
+  const c = center(n);
+  if (n.kind === "triangle") c.y = n.y + n.h * 0.66;
+  if (n.kind === "pentagon") c.y = n.y + n.h * 0.54;
+  if (n.kind === "cylinder") c.y += cap(n);
+  if (n.kind === "document") c.y -= wave(n);
+  return c;
+}
+
+/** The width available for text inside a shape (many are narrower inside). */
 export function textWidth(n: Box & { kind: string }): number {
   const pad = 16;
   if (n.kind === "diamond") return Math.max(20, n.w * 0.58 - pad);
-  if (n.kind === "ellipse") return Math.max(20, n.w * 0.74 - pad);
+  if (n.kind === "ellipse" || n.kind === "circle") return Math.max(20, n.w * 0.74 - pad);
+  if (n.kind === "triangle") return Math.max(20, n.w * 0.54 - pad / 2);
+  if (n.kind === "pentagon") return Math.max(20, n.w * 0.84 - pad);
+  if (n.kind === "hexagon") return Math.max(20, n.w - hexCut(n) - pad);
+  if (n.kind === "parallelogram" || n.kind === "trapezoid") return Math.max(20, n.w - slant(n) * 1.5 - pad);
   if (n.kind === "pill") return Math.max(20, n.w - n.h * 0.6 - pad);
   return Math.max(20, n.w - pad * 2 + 8);
 }
@@ -393,7 +482,11 @@ export function textWidth(n: Box & { kind: string }): number {
 export function heightForLines(kind: string, lines: number, lineHeight: number): number {
   const textH = lines * lineHeight;
   if (kind === "diamond") return textH / 0.5 + 16;
-  if (kind === "ellipse") return textH / 0.72 + 16;
+  if (kind === "ellipse" || kind === "circle") return textH / 0.72 + 16;
+  if (kind === "triangle") return textH / 0.36 + 10;
+  if (kind === "pentagon") return textH / 0.6 + 16;
+  if (kind === "cylinder") return textH + 72; // Room for both ends at their tallest.
+  if (kind === "document") return textH + 48;
   return textH + 32;
 }
 

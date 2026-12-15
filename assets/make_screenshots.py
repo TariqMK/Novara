@@ -25,7 +25,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication
 
 # ---------- Values to check before a retake ----------
-VERSION = "1.2.0"  # The newest release tag, without the "v". Shown only in the screenshots.
+VERSION = "1.3.0"  # The newest release tag, without the "v". Shown only in the screenshots.
 WIDTH, HEIGHT, SCALE = 1120, 720, 2
 SAMPLE_PATH = "/Users/alex/Documents/Diagrams/Customer returns.json"  # Made up.
 
@@ -38,8 +38,8 @@ def node(id, kind, x, y, w, h, text, color, fill="solid", line="solid"):
             "fill": fill, "line": line}
 
 
-def edge(id, a, b, label="", a_side=None, b_side=None, line="solid"):
-    return {"id": id, "from": {"node": a, "side": a_side}, "to": {"node": b, "side": b_side},
+def edge(id, a, b, label="", a_side=None, b_side=None, line="solid", color=None):
+    return {**({"color": color} if color else {}), "id": id, "from": {"node": a, "side": a_side}, "to": {"node": b, "side": b_side},
             "label": label, "style": "elbow", "arrow": "end", "line": line}
 
 
@@ -58,8 +58,8 @@ SAMPLE = {
     "edges": [
         edge("e1", "start", "check"),
         edge("e2", "check", "days"),
-        edge("e3", "days", "refund", "Yes", "top", "left"),
-        edge("e4", "days", "credit", "No", "bottom", "left", line="dashed"),
+        edge("e3", "days", "refund", "Yes", "top", "left", color="mint"),
+        edge("e4", "days", "credit", "No", "bottom", "left", line="dashed", color="rose"),
         edge("e5", "refund", "done", "", "right", "top"),
         edge("e6", "credit", "done", "", "right", "bottom"),
     ],
@@ -100,6 +100,7 @@ VIEWS = {
         const at = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true };
         shape.dispatchEvent(new PointerEvent('pointerdown', at));
         shape.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
+        document.getElementById('btn-more').click();
       })();
     """,
 }

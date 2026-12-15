@@ -7,9 +7,10 @@ import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { runChecks } from "./checks";
 import { showDialog } from "./dialog";
 import { Editor, SHAPE_LABELS, shapeIcon, type Tool } from "./editor";
+import { askExport } from "./exportdialog";
 import { exportImage } from "./image";
-import { emptyDiagram, FormatError, parse, serialize, type ShapeKind } from "./model";
-import { LIGHT } from "./palette";
+import { emptyDiagram, FormatError, parse, serialize, SHAPE_KINDS, type ShapeKind } from "./model";
+import { DARK, LIGHT } from "./palette";
 import {
   appInfo,
   fileManagerName,
@@ -26,7 +27,7 @@ import {
   windowReady,
   type AppInfo,
 } from "./platform";
-import { exportSvg } from "./render";
+import { diagramSize, exportSvg } from "./render";
 import { checkForUpdates, RELEASES_PAGE, reportProblemUrl, summary, UpdateError } from "./updates";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,19 +43,33 @@ const versionText = () => `v${info?.version ?? "0.0.0-dev"}`;
 // ---------- Toolbar ----------
 
 const SELECT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 4 L18 12.5 L12.5 13.5 L9.5 19 Z"/></svg>`;
-const tools: Tool[] = ["select", "rect", "pill", "diamond", "ellipse", "text"];
+const MORE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 3.5 L12 11 H3 Z"/><circle cx="17" cy="7.2" r="3.8"/><rect x="3.5" y="14" width="7.5" height="7" rx="1.5"/><path d="M17 14 V21 M13.5 17.5 H20.5"/></svg>`;
+/** Shapes with their own toolbar button. The others are in the More shapes menu. */
+const MAIN_SHAPES: ShapeKind[] = ["rect", "pill", "diamond", "ellipse", "text"];
+const MORE_SHAPES = SHAPE_KINDS.filter((k) => !MAIN_SHAPES.includes(k));
 const toolbar = $("toolbar");
-toolbar.innerHTML = tools
-  .map((t, i) => {
-    const label = t === "select" ? "Select" : SHAPE_LABELS[t as ShapeKind];
-    const icon = t === "select" ? SELECT_ICON : shapeIcon(t as ShapeKind);
-    return `${i === 1 ? '<span class="sep"></span>' : ""}<button class="icon" data-tool="${t}" title="${label}" aria-label="${label}">${icon}</button>`;
-  })
-  .join("");
+const toolButton = (t: Tool, label: string, icon: string) => `<button class="icon" data-tool="${t}" title="${label}" aria-label="${label}">${icon}</button>`;
+const shapeButton = (k: ShapeKind) => toolButton(k, SHAPE_LABELS[k], shapeIcon(k));
+toolbar.innerHTML =
+  `${toolButton("select", "Select", SELECT_ICON)}<span class="sep"></span>${MAIN_SHAPES.map(shapeButton).join("")}` +
+  `<div class="drop"><button class="icon" id="btn-more" title="More shapes" aria-label="More shapes" aria-expanded="false">${MORE_ICON}</button>` +
+  `<div class="drop-menu more-shapes" id="more-shapes" hidden>${MORE_SHAPES.map(shapeButton).join("")}</div></div>`;
+const moreBtn = $("btn-more");
+const moreMenu = $("more-shapes");
+function showMore(open: boolean): void {
+  moreMenu.hidden = !open;
+  moreBtn.setAttribute("aria-expanded", String(open));
+  moreBtn.classList.toggle("open", open);
+}
+moreBtn.addEventListener("click", () => showMore(!!moreMenu.hidden));
 toolbar.addEventListener("click", (e) => {
   const b = (e.target as Element).closest<HTMLElement>("[data-tool]");
-  if (b) editor.setTool(b.dataset.tool as Tool);
+  if (!b) return;
+  showMore(false);
+  editor.setTool(b.dataset.tool as Tool);
 });
+window.addEventListener("pointerdown", (e) => !moreBtn.parentElement!.contains(e.target as Node) && showMore(false), true);
+window.addEventListener("keydown", (e) => e.key === "Escape" && showMore(false), true);
 
 // ---------- State shown in the window ----------
 
@@ -74,6 +89,7 @@ function isDirty(): boolean {
 let lastTitle = "";
 function refresh(): void {
   for (const b of toolbar.querySelectorAll<HTMLElement>("[data-tool]")) b.classList.toggle("on", b.dataset.tool === editor.tool);
+  moreBtn.classList.toggle("on", MORE_SHAPES.some((k) => k === editor.tool));
   $("btn-zoom-reset").textContent = `${Math.round(editor.view.z * 100)}%`;
   $<HTMLButtonElement>("btn-undo").disabled = !editor.history.canUndo;
   $<HTMLButtonElement>("btn-redo").disabled = !editor.history.canRedo;
@@ -173,26 +189,18 @@ async function exportDiagram(): Promise<void> {
     toast("Add a shape before you export.");
     return;
   }
-  const choice = await showDialog({
-    title: "Export diagram",
-    detail: "PNG and JPG suit documents, slides and chat. SVG stays sharp at any size.",
-    buttons: [
-      { label: "Cancel", value: "close" },
-      { label: "SVG", value: "svg" },
-      { label: "JPG", value: "jpg" },
-      { label: "PNG", value: "png", primary: true },
-    ],
-  });
+  const choice = await askExport(diagramSize(editor.doc));
   editor.focusCanvas();
-  if (choice === "close") return;
-  const format = choice as keyof typeof EXPORT_FORMATS;
+  if (!choice) return;
+  const { format, scale } = choice;
+  const theme = choice.theme === "dark" ? DARK : LIGHT;
   const picked = await save({ defaultPath: `${fileName()}.${format}`, filters: [EXPORT_FORMATS[format]] });
   if (!picked) return;
   try {
     toast("Exporting…");
-    if (format === "svg") await writeTextFile(picked, exportSvg(editor.doc, LIGHT));
-    else await writeBinaryFile(picked, await exportImage(editor.doc, LIGHT, format));
-    logInfo("export", `Exported ${format.toUpperCase()} ${baseName(picked)}: ${editor.doc.nodes.length} shapes`);
+    if (format === "svg") await writeTextFile(picked, exportSvg(editor.doc, theme));
+    else await writeBinaryFile(picked, await exportImage(editor.doc, theme, format, scale));
+    logInfo("export", `Exported ${format.toUpperCase()} (${choice.theme}${format === "svg" ? "" : `, ${scale}x`}) ${baseName(picked)}: ${editor.doc.nodes.length} shapes`);
     toast(`Exported "${baseName(picked)}"`);
   } catch (err) {
     await message(String(err), { title: "Could not export the diagram", kind: "error" });

@@ -101,6 +101,7 @@ try:
     check('Saved file is a Novara diagram', data.get('format') == 'novara' and data.get('version') == 1)
     check('Saved file has the 3 shapes and 2 connectors', len(data['nodes']) == 3 and len(data['edges']) == 2)
     check('Saved file has the new colour', all(n['color'] == 'lilac' for n in data['nodes']))
+    check('Saved file has the connector colour', {e['id']: e.get('color') for e in data['edges']} == {'e1': 'coral', 'e2': None})
     check('Saved file keeps the shape text', [n['text'] for n in data['nodes']] == [n['text'] for n in SAMPLE['nodes']])
 except (OSError, ValueError, KeyError) as e:
     check('Saved file can be read', False, str(e))
@@ -110,12 +111,13 @@ svg_text = svg.read_text(encoding='utf-8') if svg.exists() else ''
 check('SVG export is an SVG image with the shape text', svg_text.lstrip().startswith('<?xml') and '<svg' in svg_text and 'Pack and ship' in svg_text)
 
 svg_size = re.search(r'<svg [^>]*width="([\d.]+)" height="([\d.]+)"', svg_text)
-want = tuple(int(float(n) * 2) for n in svg_size.groups()) if svg_size else None
-png = (work / 'export.png').read_bytes() if (work / 'export.png').exists() else b''
-png_size = struct.unpack('>II', png[16:24]) if png.startswith(b'\x89PNG\r\n\x1a\n') else None
-# Within a pixel, because the SVG's written size is rounded.
-check('PNG export is a PNG image at twice the diagram size',
-      bool(png_size and want) and all(abs(a - b) <= 1 for a, b in zip(png_size, want)), f'{png_size}, expected {want}')
+for name, scale in (('export.png', 2), ('export-dark.png', 4)):
+    want = tuple(int(float(n) * scale) for n in svg_size.groups()) if svg_size else None
+    png = (work / name).read_bytes() if (work / name).exists() else b''
+    png_size = struct.unpack('>II', png[16:24]) if png.startswith(b'\x89PNG\r\n\x1a\n') else None
+    # Within a pixel, because the SVG's written size is rounded.
+    check(f'{name} is a PNG image at {scale}x the diagram size',
+          bool(png_size and want) and all(abs(a - b) <= 1 for a, b in zip(png_size, want)), f'{png_size}, expected {want}')
 jpg = (work / 'export.jpg').read_bytes() if (work / 'export.jpg').exists() else b''
 check('JPG export is a complete JPG image', jpg.startswith(b'\xff\xd8\xff') and jpg.endswith(b'\xff\xd9') and len(jpg) > 5000, f'{len(jpg)} bytes')
 

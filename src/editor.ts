@@ -4,7 +4,6 @@
 import {
   anchor,
   boundsOf,
-  center,
   CURVE_STEPS,
   DIR,
   dist,
@@ -19,6 +18,7 @@ import {
   resizeBox,
   simplify,
   snapBox,
+  textCenter,
   textWidth,
   f,
   type Box,
@@ -28,6 +28,8 @@ import {
 } from "./geometry";
 import { History } from "./history";
 import {
+  EDGE_COLORS,
+  type EdgeColor,
   cloneDiagram,
   dropLoneGroups,
   emptyDiagram,
@@ -47,12 +49,13 @@ import {
   type EdgeStyle,
   type FillStyle,
   type LineStyle,
+  SHAPE_KINDS,
   type ShapeKind,
   type Side,
 } from "./model";
 import { applyOrder, ORDER_MOVES, paintOrder, reordered, type OrderMove } from "./order";
-import { DARK, LIGHT, type Theme } from "./palette";
-import { defs, diagramBounds, edgeGeom, itemsMarkup, itemsOverlap, labelBox } from "./render";
+import { COLOR_NAMES, DARK, LIGHT, type Theme } from "./palette";
+import { defs, diagramBounds, edgeColor, edgeGeom, itemsMarkup, itemsOverlap, labelBox } from "./render";
 import { FONT_SIZE, LABEL_SIZE, LINE_HEIGHT, wrapText } from "./text";
 
 export type Tool = "select" | ShapeKind;
@@ -64,7 +67,7 @@ const NEW_NODE_GAP = 72;
 const ZOOM_MIN = 0.2;
 const ZOOM_MAX = 4;
 const isMac = navigator.platform.toUpperCase().includes("MAC");
-type CtxMenu = "fill" | "line" | "order";
+type CtxMenu = "fill" | "line" | "order" | "edge-color" | "kind";
 
 /** What a drag on a connector moves: a straight run or corner of an elbow, or a bend of a straight or curved line. */
 interface Grip {
@@ -472,10 +475,12 @@ export class Editor {
           d.recorded = true;
         }
         // Shift keeps the proportions. Otherwise the size snaps to a square near equal sides; Alt turns that off.
-        const snap = e.altKey || e.shiftKey || n.kind === "text" ? 0 : 8 / this.view.z;
-        const r = resizeBox(d.orig, d.corner, p.x - d.start.x, p.y - d.start.y, MIN_SIZE, { keepRatio: e.shiftKey, squareSnap: snap });
+        // A circle always stays round.
+        const keepRatio = e.shiftKey || n.kind === "circle";
+        const snap = e.altKey || keepRatio || n.kind === "text" ? 0 : 8 / this.view.z;
+        const r = resizeBox(d.orig, d.corner, p.x - d.start.x, p.y - d.start.y, MIN_SIZE, { keepRatio, squareSnap: snap });
         Object.assign(n, r.box);
-        this.squareGuide = r.square && n.kind !== "text" ? r.box : null;
+        this.squareGuide = r.square && n.kind !== "text" && n.kind !== "circle" ? r.box : null;
         break;
       }
     }
@@ -912,7 +917,10 @@ export class Editor {
   setKind(k: ShapeKind): void {
     this.change(() =>
       this.doc.nodes.forEach((n) => {
-        if (this.sel.has(n.id)) n.kind = k;
+        if (!this.sel.has(n.id) || n.kind === k) return;
+        n.kind = k;
+        if (k === "circle") resizeAround(n, Math.round((n.w + n.h) / 2), Math.round((n.w + n.h) / 2));
+        if (n.text) fitText(n);
       }),
     );
   }
@@ -984,6 +992,17 @@ export class Editor {
     this.change(() => this.doc.edges.forEach((e) => this.sel.has(e.id) && (e.arrow = a)));
   }
 
+  /** Colours the selected connectors. Without a colour, they go back to the standard grey. */
+  setEdgeColor(c?: EdgeColor): void {
+    this.change(() =>
+      this.doc.edges.forEach((e) => {
+        if (!this.sel.has(e.id)) return;
+        if (c) e.color = c;
+        else delete e.color;
+      }),
+    );
+  }
+
   /** Swaps the direction of the selected connectors. */
   reverseEdges(): void {
     this.change(() =>
@@ -1048,7 +1067,7 @@ export class Editor {
     } else {
       const n = this.node(ed.id);
       if (!n) return;
-      c = center(n);
+      c = textCenter(n);
       width = textWidth(n);
       size = FONT_SIZE;
       lh = LINE_HEIGHT;
@@ -1084,13 +1103,7 @@ export class Editor {
       if (n && n.text !== text) {
         this.change(() => {
           n.text = text;
-          // Grow the shape so the text fits; never shrink it.
-          const lines = wrapText(text, textWidth(n)).length;
-          const need = Math.ceil(heightForLines(n.kind, lines, LINE_HEIGHT));
-          if (need > n.h) {
-            n.y -= (need - n.h) / 2;
-            n.h = need;
-          }
+          fitText(n);
         });
       }
     }
@@ -1111,7 +1124,7 @@ export class Editor {
     const { x, y, z } = this.view;
     const theme = this.theme;
     this.world.setAttribute("transform", `translate(${x} ${y}) scale(${z})`);
-    this.defsHost.innerHTML = defs(theme, ACCENT, this.doc.nodes);
+    this.defsHost.innerHTML = defs(theme, this.doc, ACCENT);
     const gridSize = 24 * z;
     this.host.style.setProperty("--grid-size", `${gridSize}px`);
     this.host.style.setProperty("--grid-x", `${x}px`);
@@ -1284,10 +1297,10 @@ export class Editor {
       return;
     }
     const group = this.canGroup ? "g" : this.canUngroup ? "u" : "";
-    const key = `${this.theme.name}|${this.ctxMenu}|${group}|${nodes.map((n) => n.color + n.kind + n.fill + n.line).join()}|${edges.map((e) => e.style + e.arrow + e.line + !!e.points + !!e.label).join()}`;
+    const key = `${this.theme.name}|${this.ctxMenu}|${group}|${nodes.map((n) => n.color + n.kind + n.fill + n.line).join()}|${edges.map((e) => e.style + e.arrow + e.line + (e.color ?? "") + !!e.points + !!e.label).join()}`;
     if (key !== this.ctxKey) {
       this.ctxKey = key;
-      bar.innerHTML = nodes.length ? nodeBar(nodes, edges, this.theme, this.ctxMenu, group) : edgeBar(edges, this.ctxMenu);
+      bar.innerHTML = nodes.length ? nodeBar(nodes, edges, this.theme, this.ctxMenu, group) : edgeBar(edges, this.theme, this.ctxMenu);
     }
     bar.hidden = false;
 
@@ -1324,6 +1337,9 @@ export class Editor {
     switch (act) {
       case "color":
         this.setColor(v as ColorKey);
+        break;
+      case "edge-color":
+        this.setEdgeColor((v || undefined) as EdgeColor | undefined);
         break;
       case "kind":
         this.setKind(v as ShapeKind);
@@ -1370,9 +1386,17 @@ export class Editor {
 const SHAPE_ICONS: Record<ShapeKind, string> = {
   rect: `<rect x="3" y="6" width="18" height="12" rx="3"/>`,
   pill: `<rect x="2" y="7" width="20" height="10" rx="5"/>`,
-  diamond: `<path d="M12 3 L21 12 L12 21 L3 12 Z" stroke-linejoin="round"/>`,
-  ellipse: `<ellipse cx="12" cy="12" rx="9" ry="7"/>`,
-  text: `<path d="M6 7 V5 H18 V7 M12 5 V19 M9 19 H15" stroke-linecap="round" stroke-linejoin="round"/>`,
+  diamond: `<path d="M12 3 L21 12 L12 21 L3 12 Z"/>`,
+  ellipse: `<ellipse cx="12" cy="12" rx="9.5" ry="6"/>`,
+  text: `<path d="M6 7 V5 H18 V7 M12 5 V19 M9 19 H15"/>`,
+  circle: `<circle cx="12" cy="12" r="8.5"/>`,
+  triangle: `<path d="M12 4 L21 19.5 H3 Z"/>`,
+  pentagon: `<path d="M12 3.5 L21 10 L17.5 20.5 H6.5 L3 10 Z"/>`,
+  hexagon: `<path d="M7 5 H17 L21.5 12 L17 19 H7 L2.5 12 Z"/>`,
+  parallelogram: `<path d="M7.5 6 H22 L16.5 18 H2 Z"/>`,
+  trapezoid: `<path d="M7 6 H17 L22 18 H2 Z"/>`,
+  cylinder: `<path d="M5 6.5 A7 3 0 0 1 19 6.5 V17.5 A7 3 0 0 1 5 17.5 Z M19 6.5 A7 3 0 0 1 5 6.5"/>`,
+  document: `<path d="M4 5 H20 V17.5 Q16 14 12 17.5 Q8 21 4 17.5 Z"/>`,
 };
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
@@ -1381,10 +1405,18 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
   diamond: "Decision",
   ellipse: "Ellipse",
   text: "Text",
+  circle: "Circle",
+  triangle: "Triangle",
+  pentagon: "Pentagon",
+  hexagon: "Hexagon",
+  parallelogram: "Parallelogram",
+  trapezoid: "Trapezoid",
+  cylinder: "Cylinder",
+  document: "Document",
 };
 
 export function shapeIcon(k: ShapeKind): string {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">${SHAPE_ICONS[k]}</svg>`;
+  return svgIcon(SHAPE_ICONS[k]);
 }
 
 const TRASH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7 H19 M10 7 V5 H14 V7 M7 7 L8 19 H16 L17 7"/></svg>`;
@@ -1436,7 +1468,7 @@ function dropDown<T extends string>(
   return (
     `<div class="drop"><button class="icon drop-btn${open ? " open" : ""}" data-act="menu" data-val="${menu}" title="${title}" aria-label="${title}" aria-expanded="${open}">` +
     `${face}${CHEVRON}</button>` +
-    (open ? `<div class="drop-menu" role="menu">${items}</div>` : "") +
+    (open ? `<div class="drop-menu menu-${menu}" role="menu">${items}</div>` : "") +
     `</div>`
   );
 }
@@ -1476,12 +1508,7 @@ function nodeBar(nodes: DiagramNode[], edges: DiagramEdge[], theme: Theme, menu:
       return `<button class="swatch${on ? " on" : ""}" data-act="color" data-val="${key}" title="${key[0].toUpperCase() + key.slice(1)}" style="--fill:${c.fill};--stroke:${c.stroke}"></button>`;
     })
     .join("");
-  const kinds = (Object.keys(SHAPE_ICONS) as ShapeKind[])
-    .map((k) => {
-      const on = nodes.every((n) => n.kind === k);
-      return `<button class="icon${on ? " on" : ""}" data-act="kind" data-val="${k}" title="${SHAPE_LABELS[k]}">${shapeIcon(k)}</button>`;
-    })
-    .join("");
+  const kinds = dropDown("kind", "Shape", SHAPE_KINDS, SHAPE_ICONS, SHAPE_LABELS, shared(nodes, (n) => n.kind), menu === "kind");
   // Fill and border style only apply to shapes with an outline, not to text.
   const outlined = nodes.filter((n) => n.kind !== "text");
   const styles = outlined.length
@@ -1500,23 +1527,40 @@ function nodeBar(nodes: DiagramNode[], edges: DiagramEdge[], theme: Theme, menu:
   return `<div class="group">${colors}</div><span class="sep"></span><div class="group">${kinds}</div>${styles}<span class="sep"></span>${orderMenu(menu)}${grouping}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
 }
 
-function edgeBar(edges: DiagramEdge[], menu: CtxMenu | null): string {
+/** A button that shows the connectors' colour and opens a menu of colours. */
+function edgeColorMenu(edges: DiagramEdge[], theme: Theme, open: boolean): string {
+  const swatch = (c?: EdgeColor) => `style="--fill:${edgeColor(theme, c)};--stroke:${edgeColor(theme, c)}"`;
+  const items = [undefined, ...EDGE_COLORS]
+    .map((c) => {
+      const name = c ? COLOR_NAMES[c] : "Grey (standard)";
+      return `<button class="swatch${edges.every((e) => e.color === c) ? " on" : ""}" data-act="edge-color" data-val="${c ?? ""}" title="${name}" aria-label="${name}" ${swatch(c)}></button>`;
+    })
+    .join("");
+  return (
+    `<div class="drop"><button class="icon drop-btn${open ? " open" : ""}" data-act="menu" data-val="edge-color" title="Colour" aria-label="Colour" aria-expanded="${open}">` +
+    `<span class="swatch" ${swatch(edges[0].color)}></span>${CHEVRON}</button>` +
+    (open ? `<div class="drop-menu swatches" role="menu">${items}</div>` : "") +
+    `</div>`
+  );
+}
+
+function edgeBar(edges: DiagramEdge[], theme: Theme, menu: CtxMenu | null): string {
   const styleIcon: Record<EdgeStyle, string> = {
     elbow: `<path d="M4 18 H11 Q12 18 12 17 V7 Q12 6 13 6 H20"/>`,
     straight: `<path d="M4 19 L20 5"/>`,
     curve: `<path d="M4 18 C12 18 12 6 20 6"/>`,
   };
   const arrowIcon: Record<ArrowMode, string> = {
-    end: `<path d="M4 12 H19 M14 7 L19 12 L14 17"/>`,
-    both: `<path d="M5 12 H19 M10 7 L5 12 L10 17 M14 7 L19 12 L14 17"/>`,
-    none: `<path d="M4 12 H20"/>`,
+    end: `<path d="M2.5 12 H21.5 M17 7.5 L21.5 12 L17 16.5"/>`,
+    both: `<path d="M2.5 12 H21.5 M6.5 8 L2.5 12 L6.5 16 M17.5 8 L21.5 12 L17.5 16"/>`,
+    none: `<path d="M2.5 12 H21.5"/>`,
   };
   const names = { elbow: "Elbow", straight: "Straight", curve: "Curved", end: "Arrow at end", both: "Arrows at both ends", none: "No arrows" };
   const btn = (act: string, val: string, icon: string, on: boolean) =>
     `<button class="icon${on ? " on" : ""}" data-act="${act}" data-val="${val}" title="${names[val as keyof typeof names]}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></button>`;
   const styles = (Object.keys(styleIcon) as EdgeStyle[]).map((s) => btn("style", s, styleIcon[s], edges.every((e) => e.style === s))).join("");
   const arrows = (Object.keys(arrowIcon) as ArrowMode[]).map((a) => btn("arrow", a, arrowIcon[a], edges.every((e) => e.arrow === a))).join("");
-  const reverse = `<button class="icon" data-act="reverse" title="Reverse direction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9 H18 M14 5 L18 9 L14 13 M19 15 H6 M10 11 L6 15 L10 19"/></svg></button>`;
+  const reverse = `<button class="icon" data-act="reverse" title="Reverse direction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7 H21 M17.5 3.5 L21 7 L17.5 10.5 M21 17 H3 M6.5 13.5 L3 17 L6.5 20.5"/></svg></button>`;
   const line = dropDown("line", "Line style", LINE_STYLES, LINE_ICONS, LINE_NAMES, shared(edges, (e) => e.line), menu === "line");
   const text =
     edges.length === 1
@@ -1525,7 +1569,7 @@ function edgeBar(edges: DiagramEdge[], menu: CtxMenu | null): string {
   const reset = edges.some((e) => e.points)
     ? `<button class="icon" data-act="reset-bends" title="Reset bends" aria-label="Reset bends">${svgIcon(`<path d="M5 12 A7 7 0 1 0 7.5 6.6 M7.5 3 V7 H11.5"/>`)}</button>`
     : "";
-  return `${text}<div class="group">${styles}${line}${reset}</div><span class="sep"></span><div class="group">${arrows}${reverse}</div><span class="sep"></span>${orderMenu(menu)}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
+  return `${text}<div class="group">${styles}${line}${edgeColorMenu(edges, theme, menu === "edge-color")}${reset}</div><span class="sep"></span><div class="group">${arrows}${reverse}</div><span class="sep"></span>${orderMenu(menu)}<button class="icon" data-act="delete" title="Delete">${TRASH}</button>`;
 }
 
 // ---------- Helpers ----------
@@ -1544,6 +1588,20 @@ function shift(pts: Pt[], dx: number, dy: number): Pt[] {
 function setPoints(e: DiagramEdge, points: Pt[]): void {
   if (points.length) e.points = points;
   else delete e.points;
+}
+
+/** Resizes a shape without moving its centre. */
+function resizeAround(n: DiagramNode, w: number, h: number): void {
+  n.x -= (w - n.w) / 2;
+  n.y -= (h - n.h) / 2;
+  n.w = w;
+  n.h = h;
+}
+
+/** Grows a shape so its text fits. Never shrinks it. */
+function fitText(n: DiagramNode): void {
+  const need = Math.ceil(heightForLines(n.kind, wrapText(n.text, textWidth(n)).length, LINE_HEIGHT));
+  if (need > n.h) resizeAround(n, n.kind === "circle" ? need : n.w, need);
 }
 
 function clamp(v: number, lo: number, hi: number): number {

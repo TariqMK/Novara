@@ -1,6 +1,7 @@
 // Tests for connector routing, side picking and snapping guides.
 import { describe, expect, it } from "vitest";
-import { autoSides, edgeGeometry, lineCrossesBox, linesCross, moveRun, nearestOnLine, nearestSide, pointAlong, resizeBox, routeElbow, simplify, snapBox, type Pt } from "../src/geometry";
+import { anchor, autoSides, edgeGeometry, lineCrossesBox, linesCross, moveRun, nearestOnLine, nearestSide, pointAlong, resizeBox, routeElbow, shapePath, simplify, snapBox, textCenter, textWidth, type Pt } from "../src/geometry";
+import { DEFAULT_SIZE, SHAPE_KINDS, SIDES } from "../src/model";
 import { wrapText } from "../src/text";
 
 function isOrthogonal(pts: Pt[]): boolean {
@@ -168,5 +169,36 @@ describe("resizeBox", () => {
   it("never goes below the smallest size", () => {
     expect(resizeBox(o, "se", -500, -500, min, free).box).toMatchObject({ w: 40, h: 32 });
     expect(resizeBox(o, "se", -500, -500, min, { keepRatio: true, squareSnap: 0 }).box).toMatchObject({ w: 64, h: 32 });
+  });
+});
+
+describe("shapes", () => {
+  /** Corner points of an outline made only of straight lines. */
+  const corners = (d: string): Pt[] => [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => ({ x: +m[1], y: +m[2] }));
+  /** Distance from a point to the nearest edge of a closed outline. */
+  const gap = (pts: Pt[], p: Pt) => {
+    const closed = [...pts, pts[0]];
+    const { x, y } = nearestOnLine(closed, p).point;
+    return Math.hypot(x - p.x, y - p.y);
+  };
+
+  it("attaches connectors to the outline, not to the box around it", () => {
+    for (const kind of ["diamond", "triangle", "pentagon", "hexagon", "parallelogram", "trapezoid"] as const)
+      for (const size of [DEFAULT_SIZE[kind], { w: 60, h: 200 }, { w: 300, h: 50 }]) {
+        const n = { x: 10, y: 20, ...size, kind };
+        for (const side of SIDES) expect(gap(corners(shapePath(n)), anchor(n, side)), `${kind} ${side}`).toBeLessThan(0.1);
+      }
+  });
+
+  it("gives every kind its own outline, and room for text inside its box", () => {
+    const paths = SHAPE_KINDS.filter((k) => k !== "text" && k !== "circle").map((kind) => shapePath({ x: 0, y: 0, w: 160, h: 100, kind }));
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const kind of SHAPE_KINDS) {
+      const n = { x: 0, y: 0, ...DEFAULT_SIZE[kind], kind };
+      const c = textCenter(n);
+      const half = textWidth(n) / 2;
+      expect(half, kind).toBeGreaterThan(25);
+      expect(c.x - half >= 0 && c.x + half <= n.w && c.y > 10 && c.y < n.h - 10, kind).toBe(true);
+    }
   });
 });

@@ -3,11 +3,18 @@
 export const FORMAT_NAME = "novara";
 export const FORMAT_VERSION = 1;
 
-export type ShapeKind = "rect" | "pill" | "diamond" | "ellipse" | "text";
-export const SHAPE_KINDS: ShapeKind[] = ["rect", "pill", "diamond", "ellipse", "text"];
+export const SHAPE_KINDS = [
+  "rect", "pill", "diamond", "ellipse", "text",
+  "circle", "triangle", "pentagon", "hexagon", "parallelogram", "trapezoid", "cylinder", "document",
+] as const;
+export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
 export type ColorKey = "paper" | "coral" | "amber" | "mint" | "sky" | "lilac" | "rose" | "ink";
 export const COLOR_KEYS: ColorKey[] = ["paper", "coral", "amber", "mint", "sky", "lilac", "rose", "ink"];
+
+/** Connector colours. White is left out, because it would not show on the canvas. */
+export type EdgeColor = Exclude<ColorKey, "paper">;
+export const EDGE_COLORS = COLOR_KEYS.filter((c): c is EdgeColor => c !== "paper");
 
 /** How a shape is filled: solid colour, no fill, or a pattern drawn in the shape's border colour. */
 export type FillStyle = "solid" | "none" | "hatch" | "cross" | "lines" | "dots";
@@ -62,6 +69,8 @@ export interface DiagramEdge {
   style: EdgeStyle;
   arrow: ArrowMode;
   line: LineStyle;
+  /** Absent means the standard grey. */
+  color?: EdgeColor;
   /** Bends placed by the user, in order from start to end. Absent when the route is automatic. */
   points?: Point[];
   /** Where the label sits along the line, from 0 (start) to 1 (end). Absent means halfway. */
@@ -80,6 +89,14 @@ export const DEFAULT_SIZE: Record<ShapeKind, { w: number; h: number }> = {
   diamond: { w: 148, h: 104 },
   ellipse: { w: 136, h: 88 },
   text: { w: 168, h: 40 },
+  circle: { w: 104, h: 104 },
+  triangle: { w: 148, h: 120 },
+  pentagon: { w: 124, h: 118 },
+  hexagon: { w: 168, h: 88 },
+  parallelogram: { w: 176, h: 72 },
+  trapezoid: { w: 176, h: 72 },
+  cylinder: { w: 120, h: 104 },
+  document: { w: 168, h: 88 },
 };
 
 export const MIN_SIZE = { w: 40, h: 32 };
@@ -145,6 +162,7 @@ export function serialize(d: Diagram): string {
       style: e.style,
       arrow: e.arrow,
       line: e.line,
+      ...(e.color ? { color: e.color } : {}),
       ...(e.points?.length ? { points: e.points.map((p) => ({ x: round(p.x), y: round(p.y) })) } : {}),
       ...(e.labelAt !== undefined ? { labelAt: e.labelAt } : {}),
       ...(e.z !== undefined ? { z: e.z } : {}),
@@ -181,14 +199,17 @@ export function parse(text: string): Diagram {
     if (!isObj(r) || typeof r.id !== "string" || ids.has(r.id)) continue;
     const kind = pick(r.kind, SHAPE_KINDS, "rect");
     const def = DEFAULT_SIZE[kind];
+    let w = Math.max(MIN_SIZE.w, num(r.w, def.w));
+    let h = Math.max(MIN_SIZE.h, num(r.h, def.h));
+    if (kind === "circle") w = h = Math.max(w, h);
     ids.add(r.id);
     nodes.push({
       id: r.id,
       kind,
       x: num(r.x, 0),
       y: num(r.y, 0),
-      w: Math.max(MIN_SIZE.w, num(r.w, def.w)),
-      h: Math.max(MIN_SIZE.h, num(r.h, def.h)),
+      w,
+      h,
       text: typeof r.text === "string" ? r.text : "",
       color: pick(r.color, COLOR_KEYS, "paper"),
       fill: pick(r.fill, FILL_STYLES, "solid"),
@@ -219,6 +240,7 @@ export function parse(text: string): Diagram {
       style: pick(r.style, EDGE_STYLES, "elbow"),
       arrow: pick(r.arrow, ARROW_MODES, "end"),
       line: pick(r.line, LINE_STYLES, "solid"),
+      ...(EDGE_COLORS.includes(r.color as EdgeColor) ? { color: r.color as EdgeColor } : {}),
       ...(points.length ? { points } : {}),
       ...(typeof r.labelAt === "number" && r.labelAt >= 0 && r.labelAt <= 1 ? { labelAt: r.labelAt } : {}),
       ...optionalZ(r.z),

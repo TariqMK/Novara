@@ -1,6 +1,6 @@
 // Tests for the Novara JSON file format: saving, reading back and handling bad files.
 import { describe, expect, it } from "vitest";
-import { dropLoneGroups, FormatError, makeEdge, makeNode, parse, serialize, type Diagram } from "../src/model";
+import { dropLoneGroups, FormatError, makeEdge, makeNode, parse, serialize, SHAPE_KINDS, type Diagram } from "../src/model";
 
 function sample(): Diagram {
   const a = makeNode("rect", 0, 0);
@@ -69,6 +69,25 @@ describe("file format", () => {
     d.nodes[1].group = "g1";
     d.edges[0].line = "dotted";
     expect(parse(serialize(d))).toEqual(d);
+  });
+
+  it("keeps every kind of shape, and keeps circles round", () => {
+    const d: Diagram = { nodes: SHAPE_KINDS.map((k, i) => makeNode(k, i * 200, 0)), edges: [] };
+    expect(parse(serialize(d))).toEqual(d);
+    const oval = parse('{"format":"novara","version":1,"nodes":[{"id":"a","kind":"circle","w":90,"h":60}]}');
+    expect(oval.nodes[0]).toMatchObject({ w: 90, h: 90 });
+  });
+
+  it("keeps a connector's colour, and falls back to grey for a bad one", () => {
+    const d = sample();
+    expect(serialize(d).match(/"color"/g)).toHaveLength(2); // Only the shapes: grey is not written.
+    d.edges[0].color = "coral";
+    expect(parse(serialize(d))).toEqual(d);
+    for (const color of ["paper", "neon", 3]) {
+      const bad = JSON.parse(serialize(d));
+      bad.edges[0].color = color;
+      expect(parse(JSON.stringify(bad)).edges[0]).not.toHaveProperty("color");
+    }
   });
 
   it("keeps bends, label position and stacking order, and ignores bad ones", () => {

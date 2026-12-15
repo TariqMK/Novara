@@ -1,8 +1,8 @@
 // Builds SVG markup for shapes and connectors. The canvas and SVG export both use it,
 // so an exported diagram looks the same as it does on screen.
 
-import { boundsOf, edgeGeometry, intersects, lineCrossesBox, linesCross, resolveSides, shapePath, sideTowards, textWidth, f, type Box, type EdgeGeometry } from "./geometry";
-import type { ColorKey, Diagram, DiagramEdge, DiagramNode, FillStyle, LineStyle } from "./model";
+import { boundsOf, edgeGeometry, intersects, lineCrossesBox, linesCross, resolveSides, shapePath, sideTowards, textCenter, textWidth, f, type Box, type EdgeGeometry } from "./geometry";
+import type { ColorKey, Diagram, DiagramEdge, EdgeColor, DiagramNode, FillStyle, LineStyle } from "./model";
 import { paintOrder, type Item } from "./order";
 import type { Theme } from "./palette";
 import { esc, FONT_FAMILY, FONT_SIZE, FONT_WEIGHT, LABEL_SIZE, LINE_HEIGHT, textWidthOf, wrapText } from "./text";
@@ -36,14 +36,21 @@ export function dashAttrs(line: LineStyle, width: number): string {
   return "";
 }
 
-/** Shared <defs>: arrowheads, the soft shadow under shapes and the fill patterns the given shapes use. */
-export function defs(theme: Theme, accent = "#E8603C", nodes: DiagramNode[] = []): string {
+/** The colour a connector is drawn in. */
+export function edgeColor(theme: Theme, color?: EdgeColor): string {
+  return color ? theme.shapes[color].stroke : theme.edge;
+}
+
+const arrowId = (color?: EdgeColor) => (color ? `nv-arrow-${color}` : "nv-arrow");
+
+/** Shared <defs>: the soft shadow under shapes, and the arrowheads and fill patterns the given diagram uses. */
+export function defs(theme: Theme, d: Diagram, accent = "#E8603C"): string {
   const arrow = (id: string, color: string) =>
     `<marker id="${id}" viewBox="0 0 12 12" refX="10.5" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse">` +
     `<path d="M1.5 1.5 L10.5 6 L1.5 10.5 Q3.2 6 1.5 1.5 Z" fill="${color}" stroke="${color}" stroke-width="1" stroke-linejoin="round"/></marker>`;
   const shadowOpacity = theme.name === "dark" ? 0.35 : 0.07;
   const patterns = new Map<string, string>();
-  for (const n of nodes) {
+  for (const n of d.nodes) {
     const tile = PATTERN_TILES[n.fill];
     if (!tile || n.kind === "text") continue;
     const id = patternId(n.fill, n.color);
@@ -56,8 +63,10 @@ export function defs(theme: Theme, accent = "#E8603C", nodes: DiagramNode[] = []
         `<rect width="${s}" height="${s}" fill="${theme.canvas}"/><g opacity="0.6">${tile.body(theme.shapes[n.color].stroke)}</g></pattern>`,
     );
   }
+  // An arrowhead can't take its line's colour in every web view, so each colour has its own.
+  const arrows = [...new Set([undefined, ...d.edges.map((e) => e.color)])].map((c) => arrow(arrowId(c), edgeColor(theme, c)));
   return (
-    `<defs>${arrow("nv-arrow", theme.edge)}${arrow("nv-arrow-sel", accent)}${[...patterns.values()].join("")}` +
+    `<defs>${arrows.join("")}${arrow("nv-arrow-sel", accent)}${[...patterns.values()].join("")}` +
     `<filter id="nv-shadow" x="-20%" y="-20%" width="140%" height="160%">` +
     `<feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#141821" flood-opacity="${shadowOpacity}"/></filter></defs>`
   );
@@ -72,12 +81,13 @@ export function nodeMarkup(n: DiagramNode, theme: Theme, opts: RenderOptions = {
   const shadow = n.fill === "none" ? "" : ` filter="url(#nv-shadow)"`;
   const outline = isText
     ? `<path d="${shapePath({ ...n, kind: "rect" })}" fill="transparent" stroke="none"/>`
-    : `<path d="${shapePath(n)}" fill="${fill}" stroke="${c.stroke}" stroke-width="${sw}"${dashAttrs(n.line, sw)}${n.line === "dotted" ? ` stroke-linecap="round"` : ""}${shadow}/>`;
+    : `<path d="${shapePath(n)}" fill="${fill}" stroke="${c.stroke}" stroke-width="${sw}" stroke-linejoin="round"${dashAttrs(n.line, sw)}${n.line === "dotted" ? ` stroke-linecap="round"` : ""}${shadow}/>`;
   // Text on an unfilled or patterned shape sits on the canvas colour, so it uses the canvas text colour.
   const textColor = isText || !solid ? theme.edgeText : c.text;
   // On a pattern, a halo in the canvas colour keeps the text readable over the lines.
   const halo = PATTERN_TILES[n.fill] && !isText ? theme.canvas : undefined;
-  const text = opts.editingId === n.id ? "" : textMarkup(n.text, n.x + n.w / 2, n.y + n.h / 2, textWidth(n), textColor, FONT_SIZE, halo);
+  const at = textCenter(n);
+  const text = opts.editingId === n.id ? "" : textMarkup(n.text, at.x, at.y, textWidth(n), textColor, FONT_SIZE, halo);
   return `<g class="node" data-id="${esc(n.id)}">${outline}${text}</g>`;
 }
 
@@ -163,9 +173,12 @@ export function edgeMarkup(e: DiagramEdge, byId: Map<string, DiagramNode>, theme
   const g = edgeGeom(e, byId);
   if (!g) return "";
   const sel = opts.selected?.has(e.id) ?? false;
-  const color = sel ? opts.accent ?? theme.edge : theme.edge;
-  const width = sel ? 2.25 : 1.75;
-  const marker = sel ? "url(#nv-arrow-sel)" : "url(#nv-arrow)";
+  const color = edgeColor(theme, e.color);
+  const marker = `url(#${arrowId(e.color)})`;
+  // A selected connector keeps its own colour, with a glow around it.
+  const glow = sel
+    ? `<path class="edge-glow" d="${g.d}" fill="none" stroke="${opts.accent ?? theme.edge}" stroke-opacity="0.35" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>`
+    : "";
   const ends =
     (e.arrow !== "none" ? ` marker-end="${marker}"` : "") + (e.arrow === "both" ? ` marker-start="${marker}"` : "");
   let label = "";
@@ -177,8 +190,8 @@ export function edgeMarkup(e: DiagramEdge, byId: Map<string, DiagramNode>, theme
   }
   return (
     `<g class="edge" data-id="${esc(e.id)}">` +
-    `<path class="edge-hit" d="${g.d}" fill="none" stroke="transparent" stroke-width="16"/>` +
-    `<path d="${g.d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dashAttrs(e.line, 1.75)}${ends}/>` +
+    `<path class="edge-hit" d="${g.d}" fill="none" stroke="transparent" stroke-width="16"/>${glow}` +
+    `<path d="${g.d}" fill="none" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"${dashAttrs(e.line, 1.75)}${ends}/>` +
     `${label}</g>`
   );
 }
@@ -203,7 +216,7 @@ export function exportSvg(d: Diagram, theme: Theme, size?: { w: number; h: numbe
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" width="${f(out.w)}" height="${f(out.h)}">` +
-    `${defs(theme, undefined, d.nodes)}<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${theme.canvas}"/>` +
+    `${defs(theme, d)}<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${theme.canvas}"/>` +
     `<g>${itemsMarkup(d, theme)}</g></svg>\n`
   );
 }

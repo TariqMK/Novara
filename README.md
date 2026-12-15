@@ -19,7 +19,7 @@ Point at a shape and select one of the **+** buttons around it. Novara adds the 
 
 ### Connectors find their own way
 
-Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors, and make them dashed or dotted.
+Connectors leave each shape from the side that faces the other shape and bend at neat right angles. Move a shape and its connectors follow. You can also use straight or curved connectors, make them dashed or dotted, and give them one of 8 colours.
 
 ### Bend and label any connector
 
@@ -33,10 +33,10 @@ Guide lines appear when a shape lines up with another one, and the shape snaps i
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/editing-dark.png">
-  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, 5 shape types, Fill, Border, Order and Delete" width="840">
+  <img src="assets/screenshots/editing-light.png" alt="A selected shape in Novara with the bar above it: 8 colour swatches, Shape, Fill, Border, Order and Delete. The More shapes menu is open beside the toolbar" width="840">
 </picture>
 
-Use rectangles, pills, decision diamonds, ellipses and plain text, in 8 soft colours. Fill a shape with solid colour, hatching, cross-hatching, lines or dots, or leave it empty. Give its border a solid, dashed or dotted line. Novara follows your system's light or dark mode.
+Use 13 kinds of shape, in 8 soft colours: rectangles, pills, decision diamonds, ellipses, circles, triangles, pentagons, hexagons, parallelograms, trapezoids, cylinders, documents and plain text. Fill a shape with solid colour, hatching, cross-hatching, lines or dots, or leave it empty. Give its border a solid, dashed or dotted line. Novara follows your system's light or dark mode.
 
 ### Groups
 
@@ -52,7 +52,7 @@ Each diagram is one plain text file (JSON) that you save where you like. Any tex
 
 ### Export as an image
 
-**Export…** saves the diagram as a PNG, JPG or SVG image. PNG and JPG suit documents, slides and chat, and are made at twice the diagram's size so text stays sharp. SVG stays sharp at any size and opens in browsers and design apps.
+**Export…** saves the diagram as a PNG, JPG or SVG image. Choose light or dark colours for the image, whichever mode the app is in. PNG and JPG suit documents, slides and chat, at 1 to 4 times the diagram's size. SVG stays sharp at any size and opens in browsers and design apps.
 
 ## Privacy
 
@@ -109,9 +109,10 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 1. Double-click anywhere on the canvas. Novara adds a rectangle.
 2. Type the text for the shape. Press **Enter** to finish, or **Shift+Enter** for a new line.
 3. Point at the shape and select a **+** button to add the next shape on that side.
+   To start with a different shape, select it in the toolbar, then select a place on the canvas. Circles, triangles, cylinders and others are under **More shapes**.
 4. To connect two shapes that are already there, drag from a **+** button onto the other shape.
-5. To change a shape, select it and use the bar above it: pick a colour, a different shape, a **Fill**, a **Border** line style or **Delete**.
-6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, a **Line style** (solid, dashed or dotted), the arrow ends, or **Reverse direction**.
+5. To change a shape, select it and use the bar above it: pick a colour, a different **Shape**, a **Fill**, a **Border** line style or **Delete**.
+6. To change a connector, select it. Pick **Elbow**, **Straight** or **Curved**, a **Line style** (solid, dashed or dotted), a **Colour**, the arrow ends, or **Reverse direction**.
 
 > [!TIP]
 > Start typing while a shape is selected to replace its text. Double-click a shape to edit the text it has.
@@ -128,8 +129,8 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 1. Select a shape.
 2. Drag one of its corner handles.
 
-- **Keep the proportions:** hold **Shift** while you drag. A circle stays a circle.
-- **Make a perfect circle or square:** drag until the width and height are almost equal. The shape snaps to equal sides, and a dashed diagonal line shows it.
+- **Keep the proportions:** hold **Shift** while you drag. The **Circle** shape always stays round.
+- **Make an ellipse round, or a rectangle square:** drag until the width and height are almost equal. The shape snaps to equal sides, and a dashed diagonal line shows it.
 - **Turn off the square snap:** hold **Alt** (**Option** on a Mac) while you drag.
 
 ### Add text to a connector
@@ -180,7 +181,14 @@ Nothing else is left on your computer. Your saved diagrams stay where you saved 
 
 1. Select **Save** to save the diagram as a `.json` file.
 2. Select **Open…** to open a saved diagram.
-3. Select **Export…** to save an image of the diagram. Select **PNG**, **JPG** or **SVG**, then choose where to save it.
+3. Select **Export…** to save an image of the diagram:
+   1. Select a **Format**: **PNG**, **JPG** or **SVG**.
+   2. Select an **Appearance**: **Light** or **Dark**.
+   3. For PNG or JPG, select a **Size** from **1x** to **4x**. The dialog shows the size in pixels.
+   4. Select **Export…**, then choose where to save the image.
+
+> [!NOTE]
+> A PNG or JPG can be at most 16,000 pixels on a side and 64 megapixels in total. Novara makes a larger image smaller to fit, and the dialog shows the final size.
 
 A dot next to the file name shows unsaved changes. Novara asks before it closes or opens another diagram over unsaved changes.
 
@@ -251,6 +259,7 @@ Novara is a [Tauri](https://tauri.app) app. The window is a TypeScript web page 
 | Shapes, connector routing, snapping | `src/geometry.ts` |
 | Drawing (canvas and SVG export) | `src/render.ts` |
 | PNG and JPG export | `src/image.ts` |
+| Export dialog | `src/exportdialog.ts` |
 | Editing | `src/editor.ts` |
 | Window start-up, menus, Settings | `src/main.ts` |
 | Update check | `src/updates.ts` |
@@ -274,8 +283,8 @@ A diagram file looks like this:
 }
 ```
 
-- `kind`: `rect`, `pill`, `diamond`, `ellipse` or `text`.
-- `color`: `paper`, `coral`, `amber`, `mint`, `sky`, `lilac`, `rose` or `ink`.
+- `kind`: `rect`, `pill`, `diamond`, `ellipse`, `text`, `circle`, `triangle`, `pentagon`, `hexagon`, `parallelogram`, `trapezoid`, `cylinder` or `document`. A `circle` uses the larger of `w` and `h` for both.
+- `color`: `paper`, `coral`, `amber`, `mint`, `sky`, `lilac`, `rose` or `ink`. On a connector it is optional and cannot be `paper`. A connector without `color` is grey.
 - `side`: `top`, `right`, `bottom`, `left`, or `null` to pick the side automatically.
 - `fill`: `solid`, `none`, `hatch`, `cross`, `lines` or `dots`.
 - `line`: `solid`, `dashed` or `dotted`, for shape borders and connectors.

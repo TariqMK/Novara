@@ -3,8 +3,8 @@
 
 import type { Editor } from "./editor";
 import { exportImage } from "./image";
-import { emptyDiagram, FormatError, makeEdge, makeNode, parse, serialize, type Diagram } from "./model";
-import { LIGHT } from "./palette";
+import { emptyDiagram, FormatError, makeEdge, makeNode, parse, serialize, SHAPE_KINDS, type Diagram } from "./model";
+import { DARK, LIGHT } from "./palette";
 import { appInfo, finishCheck, readTextFile, thirdPartyLicenses, writeBinaryFile, writeTextFile, type AppInfo } from "./platform";
 import { exportSvg } from "./render";
 import { wrapText } from "./text";
@@ -126,6 +126,10 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
   line.style = "curve";
   line.label = "Next";
   line.labelAt = 0.25;
+  editor.sel = new Set([line.id]);
+  editor.setEdgeColor("coral");
+  editor.renderNow();
+  r.check("A connector can be coloured, with its arrowhead", editor.canvasMarkup.includes('id="nv-arrow-coral"') && editor.canvasMarkup.includes("url(#nv-arrow-coral)"));
   const bottom = editor.doc.nodes[0].id;
   editor.sel = new Set([line.id]);
   editor.reorder("front");
@@ -151,10 +155,14 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
 
   for (const format of ["png", "jpg"] as const) {
     await r.step(`${format.toUpperCase()} export is written`, async () => {
-      await writeBinaryFile(at(`export.${format}`), await exportImage(editor.doc, LIGHT, format));
+      await writeBinaryFile(at(`export.${format}`), await exportImage(editor.doc, LIGHT, format, 2));
       return true;
     });
   }
+  await r.step("Dark PNG export at 4x is written", async () => {
+    await writeBinaryFile(at("export-dark.png"), await exportImage(editor.doc, DARK, "png", 4));
+    return true;
+  });
 
   // 5. A broken file is refused and the open diagram stays as it was.
   let refused = false;
@@ -174,6 +182,20 @@ async function endToEnd(r: Report, info: AppInfo, editor: Editor): Promise<void>
     failed = true;
   }
   r.check("Save to a missing folder fails with an error", failed);
+
+  // Every kind of shape is drawn, and a shape turned into a circle becomes round.
+  editor.load(sample());
+  const shape = () => editor.doc.nodes[2];
+  editor.sel = new Set([shape().id]);
+  const outlines = new Set<string>();
+  for (const kind of SHAPE_KINDS) {
+    if (kind === "text") continue;
+    editor.setKind(kind);
+    editor.renderNow();
+    outlines.add(document.querySelector(`svg.canvas [data-id="${shape().id}"] path`)!.getAttribute("d")!);
+    if (kind === "circle") r.check("A circle is round", shape().w === shape().h, `${shape().w} x ${shape().h}`);
+  }
+  r.check("Every kind of shape is drawn", outlines.size === SHAPE_KINDS.length - 1, `${outlines.size} outlines`);
 
   // 7. Bend connectors and slide a label with the pointer, so each system's own web view is checked.
   editor.load(sample());

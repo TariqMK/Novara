@@ -456,7 +456,17 @@ button:focus-visible {
   color: var(--muted);
 }
 
-.drop-btn.open {
+.drop-btn .swatch {
+  width: 18px;
+}
+
+.drop-menu.swatches {
+  gap: 4px;
+  padding: 6px;
+}
+
+.drop-btn.open,
+.toolbar .icon.open:not(.on) {
   background: var(--hover);
 }
 
@@ -472,6 +482,23 @@ button:focus-visible {
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: var(--shadow);
+}
+
+.drop-menu.menu-kind {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+}
+
+.drop-menu.more-shapes {
+  top: 50%;
+  left: calc(100% + 10px);
+  transform: translateY(-50%);
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+}
+
+.drop-menu.more-shapes[hidden] {
+  display: none;
 }
 
 .toast {
@@ -588,6 +615,70 @@ button:focus-visible {
   margin-top: 8px;
 }
 
+.export-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+}
+
+/* Inside the fieldset, because web views differ in how they lay out a fieldset and its legend. */
+.export-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.export-form fieldset:disabled {
+  opacity: 0.4;
+}
+
+.export-form .muted {
+  min-height: 1.5em;
+  margin: 6px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+.segments {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--hover);
+}
+
+.segments label {
+  position: relative;
+}
+
+.segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+.segments span {
+  display: block;
+  min-width: 52px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  text-align: center;
+}
+
+.segments input:checked + span {
+  background: var(--text);
+  color: var(--panel);
+}
+
+.segments input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .settings-section {
   display: flex;
   align-items: center;
@@ -630,5 +721,13 @@ button:focus-visible {
 
   .btn {
     padding: 0 8px;
+  }
+}
+
+/* Short windows: move the toolbar up, so it stays clear of the undo buttons down to the 420 px minimum. */
+@media (max-height: 460px) {
+  .toolbar {
+    top: 8px;
+    transform: none;
   }
 }

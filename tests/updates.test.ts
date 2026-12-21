@@ -1,6 +1,6 @@
 // Tests for the update check (with no network) and the Report a Problem link.
-import { describe, expect, it } from "vitest";
-import { checkForUpdates, isNewer, parseRelease, parseVersion, RELEASES_PAGE, reportProblemUrl, summary, UpdateError } from "../src/updates";
+import { describe, expect, it, vi } from "vitest";
+import { checkForUpdates, isNewer, parseRelease, parseVersion, RELEASES_PAGE, reportProblemUrl, summary, TIMEOUT_MS, UpdateError } from "../src/updates";
 
 const release = { tag_name: "v1.2.0", html_url: "https://github.com/TariqMK/Novara/releases/tag/v1.2.0", body: " Notes \n" };
 
@@ -69,7 +69,22 @@ describe("checkForUpdates errors", () => {
     const fail = async () => {
       throw new TypeError("Load failed");
     };
-    await expect(checkForUpdates("v1.0.0", fail)).rejects.toThrow("Can't reach GitHub: Load failed. Check the internet connection.");
+    await expect(checkForUpdates("v1.0.0", fail)).rejects.toThrow(
+      "Can't reach GitHub: Load failed. Check the internet connection, the computer's date and time, and any antivirus or VPN that inspects web traffic.",
+    );
+  });
+
+  it("explains a timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const hang = (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      const check = expect(checkForUpdates("v1.0.0", hang)).rejects.toThrow(/^Can't reach GitHub: no answer within 10 seconds\. Check the internet connection\.$/);
+      await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
+      await check;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns the release on success", async () => {

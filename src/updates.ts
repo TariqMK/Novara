@@ -69,8 +69,12 @@ export async function checkForUpdates(current: string, fetchFn: Fetch = fetch.bi
       referrerPolicy: "no-referrer",
     });
   } catch (e) {
-    const reason = ctrl.signal.aborted ? "no answer within 10 seconds" : e instanceof Error ? e.message : String(e);
-    throw new UpdateError(`Can't reach GitHub: ${reason}. Check the internet connection.`);
+    if (ctrl.signal.aborted) throw new UpdateError("Can't reach GitHub: no answer within 10 seconds. Check the internet connection.");
+    // The web view does not say when a security certificate was refused, so the message covers its usual causes too.
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new UpdateError(
+      `Can't reach GitHub: ${reason}. Check the internet connection, the computer's date and time, and any antivirus or VPN that inspects web traffic.`,
+    );
   } finally {
     clearTimeout(timer);
   }

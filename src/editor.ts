@@ -3,6 +3,7 @@
 
 import {
   anchor,
+  edgeGeometry,
   autoSides,
   center,
   boundsOf,
@@ -1328,14 +1329,14 @@ export class Editor {
       const tgt = d.target ? byId.get(d.target) : undefined;
       if (src) {
         const start = anchor(src, d.side);
-        let end = d.cur;
+        let line = `M${f(start.x)} ${f(start.y)} L${f(d.cur.x)} ${f(d.cur.y)}`;
         if (tgt) {
           const to = this.dropEnd(src, d.side, tgt, d.cur, d.snap);
-          end = anchor(tgt, to.side!, to.at);
+          line = edgeGeometry(src, d.side, tgt, to.side!, "straight", [], 0.5, 0.5, to.at, "end").d;
           const pad = 5 / z;
           out += `<rect x="${f(tgt.x - pad)}" y="${f(tgt.y - pad)}" width="${f(tgt.w + pad * 2)}" height="${f(tgt.h + pad * 2)}" rx="${f(14 / z)}" fill="none" stroke="${ACCENT}" stroke-width="${f(sw * 1.4)}"/>`;
         }
-        out += `<path d="M${f(start.x)} ${f(start.y)} L${f(end.x)} ${f(end.y)}" stroke="${ACCENT}" stroke-width="${f(2 / z)}" stroke-dasharray="${f(6 / z)} ${f(5 / z)}" fill="none" marker-end="url(#nv-arrow-sel)"/>`;
+        out += `<path d="${line}" stroke="${ACCENT}" stroke-width="${f(2 / z)}" stroke-dasharray="${f(6 / z)} ${f(5 / z)}" fill="none" marker-end="url(#nv-arrow-sel)"/>`;
       }
     }
     if (d?.type === "marquee") {

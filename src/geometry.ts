@@ -1,7 +1,7 @@
 // Geometry for shapes and connectors: anchor points, automatic sides, elbow routing,
 // rounded paths and the snapping guides used while dragging.
 
-import type { DiagramNode, EdgeStyle, Side } from "./model";
+import type { ArrowMode, DiagramNode, EdgeStyle, Side } from "./model";
 
 export interface Pt {
   x: number;
@@ -17,6 +17,8 @@ export interface Box {
 
 const STUB = 24;
 const CORNER = 12;
+/** Space between the tip of an arrowhead and the outline it points at. */
+export const ARROW_GAP = 5;
 
 export const DIR: Record<Side, Pt> = {
   top: { x: 0, y: -1 },
@@ -280,6 +282,7 @@ export function roundedPath(pts: Pt[], radius = CORNER): string {
 }
 
 export interface EdgeGeometry {
+  /** The drawn path. It stops just short of a shape where it has an arrowhead. */
   d: string;
   /** The point on the connector where its label sits. */
   mid: Pt;
@@ -297,27 +300,53 @@ export const CURVE_STEPS = 24;
 /**
  * Full geometry of a connector between two nodes in a given style, through the user's own
  * bends if there are any, with the label a given fraction of the way along. The ends stay where they are put:
- * on the given side of each shape, a given fraction of the way along it.
+ * on the given side of each shape, a given fraction of the way along it. Only the drawn path leaves a gap at arrowheads.
  */
-export function edgeGeometry(a: Shape, sa: Side, b: Shape, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5, atA = 0.5, atB = 0.5): EdgeGeometry {
+export function edgeGeometry(a: Shape, sa: Side, b: Shape, sb: Side, style: EdgeStyle, points: Pt[] = [], labelAt = 0.5, atA = 0.5, atB = 0.5, arrow: ArrowMode = "none"): EdgeGeometry {
   const p1 = anchor(a, sa, atA);
   const p2 = anchor(b, sb, atB);
+  /** The route with each end that has an arrowhead pulled back from its shape. */
+  const drawn = (route: Pt[]): Pt[] => {
+    const pts = [...route];
+    const n = pts.length - 1;
+    if (arrow !== "none") pts[n] = pullBack(b, sb, atB, p2, route[n - 1]);
+    if (arrow === "both") pts[0] = pullBack(a, sa, atA, p1, route[1]);
+    return pts;
+  };
   if (style === "elbow") {
     const auto = () => routeElbow(p1, sa, p2, sb, a, b);
     const route = points.length ? routeBends(p1, sa, p2, sb, points) ?? auto() : auto();
-    return finish(roundedPath(route), route, route, labelAt);
+    return finish(roundedPath(drawn(route)), route, route, labelAt);
   }
   const route = [p1, ...points, p2];
-  if (style === "straight") return finish(roundedPath(route), route, route, labelAt);
+  if (style === "straight") return finish(roundedPath(drawn(route)), route, route, labelAt);
 
   const spans = curveSpans(route, DIR[sa], DIR[sb]);
   const line = [route[0]];
-  let d = `M${f(route[0].x)} ${f(route[0].y)}`;
-  for (const [p0, c1, c2, p3] of spans) {
-    d += ` C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p3.x)} ${f(p3.y)}`;
-    for (let i = 1; i <= CURVE_STEPS; i++) line.push(cubicAt(p0, c1, c2, p3, i / CURVE_STEPS));
-  }
+  for (const [p0, c1, c2, p3] of spans) for (let i = 1; i <= CURVE_STEPS; i++) line.push(cubicAt(p0, c1, c2, p3, i / CURVE_STEPS));
+  // A curve meets a shape straight on, so its end and the control point next to it move out together.
+  const out = (p: Pt, side: Side, by: number): Pt => ({ x: p.x + DIR[side].x * by, y: p.y + DIR[side].y * by });
+  const ends = drawn([p1, out(p1, sa, dist(p1, route[1])), out(p2, sb, dist(p2, route[route.length - 2])), p2]);
+  const first = spans[0];
+  const last = spans[spans.length - 1];
+  first[1] = out(first[1], sa, dist(p1, ends[0]));
+  last[2] = out(last[2], sb, dist(p2, ends[3]));
+  first[0] = ends[0];
+  last[3] = ends[3];
+  let d = `M${f(first[0].x)} ${f(first[0].y)}`;
+  for (const [, c1, c2, p3] of spans) d += ` C${f(c1.x)} ${f(c1.y)} ${f(c2.x)} ${f(c2.y)} ${f(p3.x)} ${f(p3.y)}`;
   return finish(d, route, line, labelAt);
+}
+
+/**
+ * Where an arrowhead's tip goes: back along its line from the point p on a shape. It goes further back when the line
+ * meets the outline at a slant, so the gap looks the same, but never takes up more than a third of the run.
+ */
+function pullBack(b: Shape, side: Side, at: number, p: Pt, from: Pt): Pt {
+  const run = dist(p, from);
+  const [q, r] = [anchor(b, side, Math.max(0, at - 0.02)), anchor(b, side, Math.min(1, at + 0.02))];
+  const slant = Math.abs((r.x - q.x) * (from.y - p.y) - (r.y - q.y) * (from.x - p.x)) / (dist(q, r) * run || 1);
+  return toward(p, from, Math.min(ARROW_GAP / Math.max(slant, 0.3), run / 3));
 }
 
 function finish(d: string, route: Pt[], line: Pt[], labelAt: number): EdgeGeometry {

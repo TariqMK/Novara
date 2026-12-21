@@ -25,7 +25,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication
 
 # ---------- Values to check before a retake ----------
-VERSION = "1.3.0"  # The newest release tag, without the "v". Shown only in the screenshots.
+VERSION = "1.4.1"  # The newest release tag, without the "v". Shown only in the screenshots.
 WIDTH, HEIGHT, SCALE = 1120, 720, 2
 SAMPLE_PATH = "/Users/alex/Documents/Diagrams/Customer returns.json"  # Made up.
 

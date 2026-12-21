@@ -134,7 +134,7 @@ export function edgeGeom(e: DiagramEdge, byId: Map<string, DiagramNode>): EdgeGe
   const b = byId.get(e.to.node);
   if (!a || !b) return null;
   const [sa, sb] = edgeSides(e, a, b);
-  return edgeGeometry(a, sa, b, sb, e.style, e.points, e.labelAt, e.from.at, e.to.at);
+  return edgeGeometry(a, sa, b, sb, e.style, e.points, e.labelAt, e.from.at, e.to.at, e.arrow);
 }
 
 const LABEL_WIDTH = 180;

@@ -68,20 +68,24 @@
     return d + ` L${f(last.x)} ${f(last.y)}`;
   }
 
-  /** Elbow connector from side sa of a to side sb of b. */
+  /** Space between the tip of an arrowhead and the shape it points at, as in the app. */
+  const ARROW_GAP = 5;
+
+  /** Elbow connector from side sa of a to side sb of b. It stops just short of b, where its arrowhead is. */
   function elbow(a, sa, b, sb) {
     const p1 = anchor(a, sa), p2 = anchor(b, sb);
+    const tip = { x: p2.x + DIR[sb].x * ARROW_GAP, y: p2.y + DIR[sb].y * ARROW_GAP };
     let pts;
     if (horizontal(sa) && horizontal(sb)) {
       const mx = (p1.x + p2.x) / 2;
-      pts = [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, p2];
+      pts = [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, tip];
     } else if (!horizontal(sa) && !horizontal(sb)) {
       const my = (p1.y + p2.y) / 2;
-      pts = [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, p2];
+      pts = [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, tip];
     } else if (!horizontal(sa)) {
-      pts = [p1, { x: p1.x, y: p2.y }, p2];
+      pts = [p1, { x: p1.x, y: p2.y }, tip];
     } else {
-      pts = [p1, { x: p2.x, y: p1.y }, p2];
+      pts = [p1, { x: p2.x, y: p1.y }, tip];
     }
     return rounded(pts, 10);
   }

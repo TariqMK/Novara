@@ -1,6 +1,6 @@
 // Tests that connector ends stay where the user puts them, and that elbows find a way around the shapes.
 import { describe, expect, it } from "vitest";
-import { anchor, edgeGeometry, lineCrossesBox, placeOn, type Pt } from "../src/geometry";
+import { anchor, ARROW_GAP, dist, edgeGeometry, lineCrossesBox, placeOn, type Pt } from "../src/geometry";
 import { EDGE_STYLES, makeEdge, makeNode, parse, serialize, SHAPE_KINDS, SIDES, type Diagram } from "../src/model";
 import { edgeGeom, pinEnds } from "../src/render";
 
@@ -79,6 +79,50 @@ describe("elbow routes", () => {
         expect(lineCrossesBox(route, a) || lineCrossesBox(route, b), where).toBe(false);
         for (let i = 1; i < route.length; i++) expect(Math.min(Math.abs(route[i].x - route[i - 1].x), Math.abs(route[i].y - route[i - 1].y)), where).toBeLessThan(0.01);
       }
+    }
+  });
+});
+
+describe("arrowheads", () => {
+  /** The first and last points of a drawn path. */
+  const tips = (d: string): [Pt, Pt] => {
+    const n = d.match(/-?[\d.]+/g)!.map(Number);
+    return [{ x: n[0], y: n[1] }, { x: n[n.length - 2], y: n[n.length - 1] }];
+  };
+  const facing = { left: { x: -400, y: 0 }, right: { x: 400, y: 0 }, top: { x: 0, y: -400 }, bottom: { x: 0, y: 400 } };
+  const opposite = { left: "right", right: "left", top: "bottom", bottom: "top" } as const;
+
+  it("stop just short of every shape, on every side, in every style", () => {
+    for (const kind of SHAPE_KINDS)
+      for (const side of SIDES)
+        for (const at of [0.25, 0.5, 0.75])
+          for (const style of EDGE_STYLES) {
+            const b = makeNode(kind, 0, 0);
+            const a = { ...makeNode(kind, 0, 0), ...facing[side] };
+            const outline = SIDES.flatMap((s) => Array.from({ length: 401 }, (_, i) => anchor(b, s, i / 400)));
+            const where = `${kind} ${side} ${at} ${style}`;
+            const e = { ...makeEdge(a.id, b.id, opposite[side], side), style };
+            e.to.at = at;
+            const nodes = new Map([[a.id, a], [b.id, b]]);
+            const gap = (p: Pt) => Math.min(...outline.map((o) => dist(o, p)));
+
+            const [start, end] = tips(edgeGeom({ ...e, arrow: "end" }, nodes)!.d);
+            expect(gap(end), where).toBeGreaterThan(ARROW_GAP * 0.5);
+            expect(gap(end), where).toBeLessThan(ARROW_GAP * 1.3);
+            const g = edgeGeom({ ...e, arrow: "none" }, nodes)!;
+            expect(dist(start, g.start), `${where}, end without an arrowhead`).toBeLessThan(0.1);
+            expect(dist(tips(g.d)[1], g.end), `${where}, no arrowheads`).toBeLessThan(0.1);
+            const both = tips(edgeGeom({ ...e, arrow: "both" }, nodes)!.d);
+            expect(dist(both[0], g.start), `${where}, both`).toBeGreaterThan(ARROW_GAP * 0.99);
+            expect(dist(both[1], end), `${where}, both`).toBeLessThan(0.1);
+          }
+  });
+
+  it("still fit when the shapes are almost touching", () => {
+    const [a, b] = [{ x: 0, y: 0, w: 100, h: 60 }, { x: 106, y: 0, w: 100, h: 60 }];
+    for (const style of ["straight", "curve"] as const) {
+      const [start, end] = tips(edgeGeometry(a, "right", b, "left", style, [], 0.5, 0.5, 0.5, "both").d);
+      expect(end.x, style).toBeGreaterThan(start.x);
     }
   });
 });
